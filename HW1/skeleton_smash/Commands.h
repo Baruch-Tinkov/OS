@@ -312,9 +312,6 @@ public:
 
 
 
-
-
-
 class SmallShell {
 private:
     pid_t m_pid;
@@ -325,6 +322,7 @@ private:
     std::list<std::string> m_aliasList;    //Used in conjuction with m_aliasMap. A list is used to maintain the order of the aliases.
     std::vector<std::string> m_legalCommands;   //Used in alias commands to check if the command is legal.
     bool m_redirectingOutput;
+    pid_t m_foregroundPid;
 
     void initializeLegalCommands();
     SmallShell();
@@ -357,6 +355,8 @@ public:
     /*  @returns false if alias was not removed (since it was not found), true if removal was successful.*/
     bool removeAlias(const std::string &alias);
     bool isLegalCommand(const std::string &command) const;
+    void setForegroundPid(pid_t pid);
+    pid_t getForegroundPid() const;
 
     /*  @returns The command associated with an alias.
         Does NOT check if the alias exists - use aliasExists() for that.*/

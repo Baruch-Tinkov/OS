@@ -253,6 +253,7 @@ void ExternalCommand::execute() {
     if (m_isBackgroundCommand) {    // don't wait() if it's a background process
       SmallShell::getInstance().getJobsList()->addJob(this);
     } else {
+      SmallShell::getInstance().setForegroundPid(pid);
       if (waitpid(pid, NULL, 0) == -1) {
         perror("smash error: waitpid failed");
       }
@@ -385,7 +386,7 @@ void ForegroundCommand::execute() {
       std::cerr << "smash error: fg: jobs list is empty" << std::endl;
       return;
     }
-    /* TO DO : Bring the job with the maximal job id to the foreground */
+    /* Bring the job with the maximal job id to the foreground */
     moveToForeground(lastJob->getJobId());
   }
   else if (m_sizeOfSegmentedCommand == 2) {
@@ -400,7 +401,7 @@ void ForegroundCommand::execute() {
       std::cerr << "smash error: fg: invalid arguments" << std::endl;
       return;
     }
-    /* TO DO : Bring the job with jobId to the foreground */
+    /* Bring the job with jobId to the foreground */
     moveToForeground(jobId);
   }
 }
@@ -408,12 +409,17 @@ void ForegroundCommand::execute() {
 
 void ForegroundCommand::moveToForeground(int jobId) {
   JobsList::JobEntry *job = m_jobsList->getJobById(jobId);
+  pid_t pid = job->getPid();
   if (job == nullptr) {
-    std::cerr << "smash error: fg: job-id "<< jobId <<" does not exist" << std::endl;
+    std::cerr << "smash error: fg: job-id " 
+              << jobId 
+              << " does not exist" << std::endl;
     return;
   }
-  std::cout << job->getCommand()->getOriginalCommand() << ' ' << job->getPid() << std::endl;
-  if (waitpid(job->getPid(), NULL, 0) == -1) {
+  
+  std::cout << job->getCommand()->getOriginalCommand() << ' ' << pid << std::endl;
+  SmallShell::getInstance().setForegroundPid(pid);
+  if (waitpid(pid, NULL, 0) == -1) {
     perror("smash error: waitpid failed");
     return;
   }
@@ -443,7 +449,6 @@ void QuitCommand::execute() {
   }
   exit(0);
 }
-
 
 /* ================== quit End ================== */
 
@@ -641,14 +646,14 @@ void CreateFromAliasCommand::execute() {
 /* ================== JobsList Start ================== */
 
 JobsList::JobEntry::JobEntry(Command *cmd, bool isStopped, int jobId) :
-    m_command(cmd),
-    m_isStopped(isStopped),
-    m_jobId(jobId)
+  m_command(cmd),
+  m_isStopped(isStopped),
+  m_jobId(jobId)
 {}
 
 
 JobsList::JobEntry::~JobEntry() {
-
+  delete m_command;
 }
 
 
@@ -703,7 +708,9 @@ void JobsList::printJobsList() {
 
 void JobsList::killAllJobs() {
   removeFinishedJobs();
-  std::cout << "smash: sending SIGKILL signal to " << m_jobsList.size() << " jobs:" << std::endl;
+  std::cout << "smash: sending SIGKILL signal to " 
+            << m_jobsList.size() 
+            << " jobs:" << std::endl;
   for (const JobEntry* job : m_jobsList) {
     std::cout << job->getPid() << ": " 
               << job->getCommand()->getOriginalCommand() << std::endl;
@@ -749,7 +756,14 @@ bool isFinished(JobsList::JobEntry* job) {
 
 
 void JobsList::removeFinishedJobs() {
-  m_jobsList.remove_if(isFinished);
+  for (auto it = m_jobsList.begin() ; it != m_jobsList.end() ; ) {
+    if (isFinished(*it)) {
+      delete *it;             // Free the memory of the object
+      it = m_jobsList.erase(it); // Remove the pointer and update the iterator
+    } else {
+      ++it; // Only advance if nothing is erased
+    }
+  }
 }
 
 
@@ -764,9 +778,9 @@ JobsList::JobEntry* JobsList::getJobById(int jobId) {
 
 
 void JobsList::removeJobById(int jobId) {
-  for (auto iterator = m_jobsList.begin() ; iterator != m_jobsList.end() ; ++iterator) {
-    if ((*iterator)->getJobId() == jobId) {
-      m_jobsList.erase(iterator);
+  for (auto it = m_jobsList.begin() ; it != m_jobsList.end() ; ++it) {
+    if ((*it)->getJobId() == jobId) {
+      m_jobsList.erase(it);
       return;
     }
   }
@@ -1111,7 +1125,8 @@ SmallShell::SmallShell() :
   m_jobsList(nullptr),
   m_aliasMap(),
   m_aliasList(),
-  m_legalCommands()
+  m_legalCommands(),
+  m_foregroundPid(-1)
 {
   m_jobsList = new JobsList();
   this->initializeLegalCommands();
@@ -1202,7 +1217,7 @@ void SmallShell::executeCommand(const char *cmd_line) {
       return;
     }
     cmd->execute();
-    //delete cmd;
+    //delete cmd;   // This line breaks jobsList
 }
 
 
@@ -1278,6 +1293,16 @@ bool SmallShell::isLegalCommand(const std::string &command) const {
     }
   }
   return false;
+}
+
+
+void SmallShell::setForegroundPid(pid_t pid) {
+  m_foregroundPid = pid;
+}
+
+
+pid_t SmallShell::getForegroundPid() const {
+  return m_foregroundPid;
 }
 
 
