@@ -3,7 +3,7 @@
 #include <sys/wait.h>
 #include <signal.h>
 #include "Commands.h"
-#include "signals.h"
+#include "signals.h" 
 
 int main(int argc, char *argv[]) {
     /*
