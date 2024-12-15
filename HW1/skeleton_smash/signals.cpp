@@ -16,16 +16,27 @@ void ctrlCHandler(int sig_num) {
         return;
     }
 
-    if (kill(pid, SIGKILL) == 0) {
+    if (kill(pid, SIGKILL) == -1) {     // failure
+        perror("smash error: kill failed");
+        return;
+    } else {    // success
+        std::cout << "smash: process " << pid << " was killed" << std::endl;
+        instance.getJobsList()->removeFinishedJobs();
+        instance.setForegroundPid(-1);
+    }
+
+/*
+    if (kill(pid, SIGKILL) == 0) {  // success
         std::cout << "smash: process " << pid << " was killed" << std::endl;
         instance.setForegroundPid(-1);
-    } else {
+    } else {    // on error
         if (errno == ESRCH) {   // No such process exists
             return;
         } else {
             perror("smash error: kill failed");
         }
     }    
+*/
 
 /*
     int returnValue = waitpid(pid, NULL, WNOHANG);

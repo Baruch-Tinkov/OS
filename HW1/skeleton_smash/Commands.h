@@ -39,17 +39,24 @@ protected:
     bool m_isBackgroundCommand;
     pid_t m_pid;
 
+    bool m_isAliasedCommand;
+    const char *m_aliasedCommand;
+
 public:
-    Command(const char *cmd_line);
+    Command(const char *cmd_line, bool isAliasedCommand = false, const char *aliasedCommand = nullptr);
     virtual ~Command();
     virtual void execute() = 0;
-    const char* getOriginalCommand() const;
+    const char *getOriginalCommand() const;
     //virtual void prepare();
     //virtual void cleanup();
     // TODO: Add your extra methods if needed
 
     pid_t getPid() const;
     void setPid(pid_t pid);
+    bool isAliased() const;
+    void setAlias(bool isAliasedCommand);
+    void setAliasedCommand(const char* aliasedCommand);
+    const char *getAliasedCommand() const;
 };
 
 class BuiltInCommand : public Command {
@@ -59,9 +66,6 @@ class BuiltInCommand : public Command {
 public:
     BuiltInCommand(const char *cmd_line);
     virtual ~BuiltInCommand();
-
-    /* @returns A dynamically allocated copy of str which needs to be deleted. */
-    char* copyString(const char *str);
 };
 
 
@@ -296,11 +300,12 @@ public:
 class CreateFromAliasCommand : public Command {
     std::string m_reconstructedCommand;
     std::string m_actualCommand;
+    std::string m_alias;
 
 public:
     /*  @param cmd_line  The full command line.
         @param actualCommand  The command associated with the alias. Can be retrieved using SmallShell::getCommandFromAlias().*/
-    CreateFromAliasCommand(const char *cmd_line, const std::string &actualCommand);
+    CreateFromAliasCommand(const char *cmd_line, const std::string &alias);
 
     virtual ~CreateFromAliasCommand() = default;
 
@@ -316,6 +321,7 @@ class SmallShell {
 private:
     pid_t m_pid;
     std::string m_prompt;       //The prompt that's printed to screen in smash.cpp.
+    std::string m_currentWorkingDirectory;
     std::string m_oldWorkingDirectory;     //Used in ChangePromptCommand.
     JobsList* m_jobsList;       //Used to track background jobs. THIS IS NOT FULLY IMPLEMENTED YET
     std::map<std::string, std::string> m_aliasMap;  //Used to track registered aliases. Key: alias string, Value: command string.
@@ -362,7 +368,7 @@ public:
         Does NOT check if the alias exists - use aliasExists() for that.*/
     const std::string &getCommandFromAlias(const std::string &alias) const;
     Command *CreateCommand(const char *cmd_line);
-    void executeCommand(const char *cmd_line);
+    void executeCommand(const char *cmd_line, bool isAliasedCommand = false, const char *aliasedCommand = nullptr);
 
     // TODO: add extra methods as needed
 };

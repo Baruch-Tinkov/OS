@@ -78,7 +78,7 @@ bool _isBackgroundCommand(const char *cmd_line) {
 void _removeBackgroundSign(char *cmd_line) {
   const string str(cmd_line);
   // find last character other than spaces
-  unsigned int idx = str.find_last_not_of(WHITESPACE);
+  std::size_t idx = str.find_last_not_of(WHITESPACE);
   // if all characters are spaces then return
   if (idx == string::npos) {
     return;
@@ -111,12 +111,14 @@ int segmentCommandAndRemoveBackgroundSign(const char *cmd_line, char **targetArr
 }
 
 
-Command::Command(const char *cmd_line) :
+Command::Command(const char *cmd_line, bool isAliasedCommand, const char *aliasedCommand) :
   m_originalCommand(copyString(cmd_line)),
   m_segmentedCommand(nullptr),
   m_sizeOfSegmentedCommand(0),
   m_isBackgroundCommand(_isBackgroundCommand(cmd_line)),
-  m_pid(getpid())
+  m_pid(getpid()),
+  m_isAliasedCommand(isAliasedCommand),
+  m_aliasedCommand(aliasedCommand)
 {
   m_segmentedCommand = new char*[COMMAND_MAX_ARGS];
   m_sizeOfSegmentedCommand = segmentCommandAndRemoveBackgroundSign(cmd_line, m_segmentedCommand);
@@ -127,9 +129,9 @@ Command::Command(const char *cmd_line) :
 Command::~Command() {
   if (m_segmentedCommand != nullptr) {
     for (int i = 0 ; (m_segmentedCommand[i] != nullptr) && (i < COMMAND_MAX_ARGS) ; ++i) {
-      delete m_segmentedCommand[i];
+      delete[] m_segmentedCommand[i];
     }
-    delete m_segmentedCommand;
+    delete[] m_segmentedCommand;
   }
 }
 
@@ -145,6 +147,22 @@ pid_t Command::getPid() const {
 
 void Command::setPid(pid_t pid) {
   m_pid = pid;
+}
+
+bool Command::isAliased() const {
+  return m_isAliasedCommand;
+}
+
+void Command::setAlias(bool isAliasedCommand) {
+  m_isAliasedCommand = isAliasedCommand;
+}
+
+void Command::setAliasedCommand(const char* aliasedCommand) {
+  m_aliasedCommand = aliasedCommand;
+}
+
+const char *Command::getAliasedCommand() const {
+  return m_aliasedCommand;
 }
 
 /* ================== Command End ================== */
@@ -409,21 +427,25 @@ void ForegroundCommand::execute() {
 
 void ForegroundCommand::moveToForeground(int jobId) {
   JobsList::JobEntry *job = m_jobsList->getJobById(jobId);
-  pid_t pid = job->getPid();
   if (job == nullptr) {
     std::cerr << "smash error: fg: job-id " 
               << jobId 
               << " does not exist" << std::endl;
     return;
   }
-  
-  std::cout << job->getCommand()->getOriginalCommand() << ' ' << pid << std::endl;
+
+  pid_t pid = job->getPid();
+  const Command *command = job->getCommand();
+  std::cout << (command->isAliased() ? command->getAliasedCommand() : command->getOriginalCommand())
+            << ' ' 
+            << pid << std::endl;
   SmallShell::getInstance().setForegroundPid(pid);
   if (waitpid(pid, NULL, 0) == -1) {
     perror("smash error: waitpid failed");
     return;
   }
   m_jobsList->removeJobById(jobId);
+  //m_jobsList->removeFinishedJobs();
 }
 
 /* ================== fg End ================== */
@@ -487,7 +509,14 @@ void KillCommand::execute() {
     return;
   }
 
+/*
   if (signalNumber < 0 || signalNumber > 31) {
+    std::cerr << "smash error: kill: invalid arguments" << std::endl;
+    return;
+  }
+*/
+
+  if (jobId < 1) {
     std::cerr << "smash error: kill: invalid arguments" << std::endl;
     return;
   }
@@ -501,14 +530,17 @@ void KillCommand::execute() {
   }
 
   // Only at this point we can be sure that the command has legal arguments
+  // For some reason they still want us to print, even if the signal number is illegal
 
   pid_t JobPid = job->getPid();
+  std::cout << "signal number " 
+        << signalNumber
+        << " was sent to pid " << JobPid << std::endl;
+
   if (kill(JobPid, signalNumber) == -1) {
     perror("smash error: kill failed");
   } else {
-    std::cout << "signal number " 
-              << signalNumber
-              << " was sent to pid " << JobPid << std::endl;
+
   }
 }
 
@@ -559,7 +591,14 @@ void aliasCommand::execute() {
     return;
   }
 
-  std::string commandAsString(m_originalCommand);
+  
+  char *temp = copyString(m_originalCommand);
+  _removeBackgroundSign(temp);
+  std::string commandAsString(temp);
+  commandAsString = _trim(commandAsString);
+  m_originalCommand = copyString(commandAsString.c_str());
+  delete[] temp;
+
   if (!legalAliasFormat(commandAsString)) {
     std::cerr << "smash error: alias: invalid alias format" << std::endl;
     return;
@@ -573,7 +612,7 @@ void aliasCommand::execute() {
   std::string firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n"));
 
   SmallShell &instance = SmallShell::getInstance();
-  if (!instance.isLegalCommand(firstWord) || instance.aliasExists(alias)) {
+  if (instance.isLegalCommand(alias) || instance.aliasExists(alias)) {
     std::cerr <<"smash error: alias: "<< alias <<" already exists or is a reserved command"  << std::endl;
     return;
   }
@@ -622,19 +661,19 @@ CreateFromAliasCommand::CreateFromAliasCommand(const char *cmd_line, const std::
   Command(cmd_line),
   m_reconstructedCommand(actualCommand),
   m_actualCommand(actualCommand)
-{}
+{
+  for (int i = 1 ; (m_segmentedCommand[i] != NULL) && (i < COMMAND_MAX_ARGS) ; ++i) {
+    m_reconstructedCommand += " ";
+    m_reconstructedCommand += m_segmentedCommand[i];
+  }
+  if (m_isBackgroundCommand) {
+    m_reconstructedCommand += " &";
+  }
+}
 
 
 void CreateFromAliasCommand::execute() {
-  if (m_sizeOfSegmentedCommand == 1) {
-    SmallShell::getInstance().executeCommand(m_actualCommand.c_str());
-  } else {  // Reconstruct the command, skipping the first segment. The first segment is the name of the command which has already been set in the c'tor.
-    for (int i = 1 ; (m_segmentedCommand[i] != NULL) && (i < COMMAND_MAX_ARGS) ; ++i) {
-      m_reconstructedCommand += " ";
-      m_reconstructedCommand += m_segmentedCommand[i];
-    }
-    SmallShell::getInstance().executeCommand(m_reconstructedCommand.c_str());
-  }
+  SmallShell::getInstance().executeCommand(m_reconstructedCommand.c_str(), true, m_originalCommand);
 }
 
 /* ================== aliasedCommand End ================== */
@@ -697,7 +736,8 @@ void JobsList::printJobsList() {
   SmallShell &instance = SmallShell::getInstance();
 
   for (const JobEntry* job : m_jobsList) {
-    std::string commandName(job->getCommand()->getOriginalCommand());
+    const Command *command = job->getCommand();
+    std::string commandName = command->isAliased() ? command->getAliasedCommand() : command->getOriginalCommand();
     if (instance.aliasExists(commandName)) {
       commandName = instance.getCommandFromAlias(commandName);
     }
@@ -711,9 +751,12 @@ void JobsList::killAllJobs() {
   std::cout << "smash: sending SIGKILL signal to " 
             << m_jobsList.size() 
             << " jobs:" << std::endl;
+
   for (const JobEntry* job : m_jobsList) {
+    const Command *command = job->getCommand();
     std::cout << job->getPid() << ": " 
-              << job->getCommand()->getOriginalCommand() << std::endl;
+              << (command->isAliased() ? command->getAliasedCommand() : command->getOriginalCommand()) 
+              << std::endl;
     if (kill(job->getPid(), SIGKILL) == -1) {
       perror("smash error: kill failed");
     }
@@ -768,6 +811,7 @@ void JobsList::removeFinishedJobs() {
 
 
 JobsList::JobEntry* JobsList::getJobById(int jobId) {
+  removeFinishedJobs();
   for (JobEntry* entry : m_jobsList) {
     if (entry->getJobId() == jobId) {
       return entry;
@@ -820,7 +864,70 @@ void JobsCommand::execute() {
 
 /* ================== RedirectionCommand Start ================== */
 
+void RedirectionCommand::parseRedirectionCommand() {
+  char *originalCommand = copyString(m_originalCommand);
+  _removeBackgroundSign(originalCommand); // remove the '&' sign
+  std::string command = _trim(std::string(originalCommand)); // trim leading/trailing whitespaces
 
+  // Find the position of the redirection symbol
+  std::size_t pos = command.find(">>");
+  if (pos != std::string::npos) {
+    // ">>" found, set append mode to true
+    m_isAppend = true;
+  } else {
+    // Otherwise, it must be ">", set append mode to false
+    pos = command.find('>');
+    m_isAppend = false;
+  }
+
+  // Split the command into the part before and after the redirection symbol
+  m_trimmedCommand = copyString(command.substr(0, pos).c_str()); // Before ">" or ">>"
+  m_outputPath = copyString(command.substr(pos + (m_isAppend ? 2 : 1)).c_str()); // After ">" or ">>"
+
+  // m_trimmedCommand and m_outputPath may contain whitespaces. Remove them:
+  char **trimmedCommandSegments = new char*[COMMAND_MAX_ARGS];
+  char **trimmedOutputPathSegments = new char*[COMMAND_MAX_ARGS];
+
+  // this is a really retarded way of doing this. I don't have time to make something more efficient
+  int commandLength = _parseCommandLine(m_trimmedCommand, trimmedCommandSegments);
+  int pathLength = _parseCommandLine(m_outputPath, trimmedOutputPathSegments);
+
+  std::string trimmedCommand(trimmedCommandSegments[0]);
+  for (int i = 1 ; i < commandLength ; ++i) {
+    std::string currentSegment(trimmedCommandSegments[i]);
+    trimmedCommand += " " + currentSegment;
+  }
+
+  std::string trimmedOutputPath(trimmedOutputPathSegments[0]);
+  for (int i = 1 ; i < pathLength ; ++i) {
+    std::string currentSegment(trimmedOutputPathSegments[i]);
+    trimmedOutputPath += " " + currentSegment;
+  }
+
+  m_trimmedCommand = copyString(trimmedCommand.c_str());
+  m_outputPath = copyString(trimmedOutputPath.c_str());
+
+  // Clean up
+  delete[] originalCommand;
+
+  for (int j = 0 ; (trimmedCommandSegments[j] != nullptr) && (j < COMMAND_MAX_ARGS) ; ++j) {
+    delete[] trimmedCommandSegments[j];
+  }
+  delete[] trimmedCommandSegments;
+
+  for (int j = 0 ; (trimmedOutputPathSegments[j] != nullptr) && (j < COMMAND_MAX_ARGS) ; ++j) {
+    delete[] trimmedOutputPathSegments[j];
+  }
+  delete[] trimmedOutputPathSegments;
+}
+
+  
+
+
+  // It's impossible for '>' to not be found, since make the check before calling the c'tor 
+
+
+/*
 void RedirectionCommand::parseRedirectionCommand() {
   int i = 0;
   std::string command(m_segmentedCommand[i++]);
@@ -843,6 +950,7 @@ void RedirectionCommand::parseRedirectionCommand() {
   m_trimmedCommand = copyString(command.c_str());
   m_outputPath = m_segmentedCommand[i];
 }
+*/
 
 
 RedirectionCommand::RedirectionCommand(const char *cmd_line) :
@@ -852,12 +960,6 @@ RedirectionCommand::RedirectionCommand(const char *cmd_line) :
   m_isAppend(false)
 {
   this->parseRedirectionCommand();
-/*
-  std::cout << "cmd_line: " << cmd_line << std::endl;
-  std::cout << "m_trimmedCommand: " << m_trimmedCommand << std::endl;
-  std::cout << "m_outputPath: " << m_outputPath << std::endl;
-  std::cout << "m_isAppend: " << m_isAppend << std::endl;
-*/
 }
 
 
@@ -1164,10 +1266,10 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     return new CreateFromAliasCommand(cmd_line, getCommandFromAlias(firstWord));
   }
   // If it's not an alias, attempt to create a Command:
-  if (cmd_s.find('>') != std::string::npos) {
+  if (firstWord.compare("alias") != 0 && cmd_s.find('>') != std::string::npos) {
     return new RedirectionCommand(cmd_line);
   }
-  else if (firstWord.compare("chprompt") == 0) {
+  if (firstWord.compare("chprompt") == 0) {
     return new ChangePromptCommand(cmd_line);
   }
   else if (firstWord.compare("showpid") == 0) {
@@ -1203,6 +1305,9 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
   else if (firstWord.compare("whoami") == 0) {
     return new WhoAmICommand(cmd_line);
   }
+  //else if (firstWord.compare("alias") != 0 && cmd_s.find('>') != std::string::npos) { //////////////////////////////////////////////////
+  //  return new RedirectionCommand(cmd_line);      //////////////////////////////////////////////////
+  //}                                                 //////////////////////////////////////////////////
   else {
     return new ExternalCommand(cmd_line);
   }
@@ -1210,11 +1315,15 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
 }
 
 
-void SmallShell::executeCommand(const char *cmd_line) {
+void SmallShell::executeCommand(const char *cmd_line, bool isAliasedCommand, const char *aliasedCommand) {
     // Please note that you must fork smash process for some commands (e.g., external commands....)
     Command* cmd = CreateCommand(cmd_line);
     if (cmd == nullptr) {
       return;
+    }
+    if (isAliasedCommand) {
+      cmd->setAlias(isAliasedCommand);
+      cmd->setAliasedCommand(aliasedCommand);
     }
     cmd->execute();
     //delete cmd;   // This line breaks jobsList
@@ -1285,7 +1394,7 @@ bool SmallShell::removeAlias(const std::string &alias) {
   return true;
 }
 
-
+// The name is wrong - this merely checks if it's a built-in or a special command, not legal!
 bool SmallShell::isLegalCommand(const std::string &command) const {
   for (const std::string &aCommand : m_legalCommands) {
     if (command.compare(aCommand) == 0) {
