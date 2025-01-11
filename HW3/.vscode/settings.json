@@ -1,0 +1,6 @@
+{
+    "files.associations": {
+        "tsqueue.h": "c",
+        "queuemanager.h": "c"
+    }
+}

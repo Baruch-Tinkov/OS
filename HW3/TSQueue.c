@@ -1,10 +1,14 @@
-#include "queue.h"
+#include "TSQueue.h"
 
 
-Queue* createQueue() {
-    Queue* newQueue = (Queue*)malloc(sizeof(Queue));
+TSQueue* createQueue() {
+    TSQueue* newQueue = (TSQueue*)malloc(sizeof(TSQueue));
+    if (!newQueue) {
+        return NULL;
+    }
     QueueNode* dummy = createNode();
-    if (!newQueue || !dummy) {
+    if (!dummy) {
+        free(newQueue);
         return NULL;
     }
 
@@ -17,7 +21,7 @@ Queue* createQueue() {
 }
 
 
-void destroyQueue(Queue* queue) {
+void destroyQueue(TSQueue* queue) {
     if (!queue) {
         return;
     }
@@ -35,16 +39,16 @@ void destroyQueue(Queue* queue) {
 }
 
 
-int enqueue(Queue* queue, void* data) {
+QueueNode* enqueue(TSQueue* queue, void* data) {
     if (!queue || !data) {
-        return 1;
+        return NULL;
     }
 
     pthread_mutex_lock(&queue->m_lock);
     QueueNode* newNode = createNode();
     if (!newNode) {
         pthread_mutex_unlock(&queue->m_lock);
-        return 1;
+        return NULL;
     }
 
     newNode->m_data = data;
@@ -55,15 +59,15 @@ int enqueue(Queue* queue, void* data) {
     newNode->m_next = dummy;
     dummy->m_previous = newNode;
     queue->m_size++;
-
     pthread_cond_signal(&queue->m_condNotEmpty);
     pthread_mutex_unlock(&queue->m_lock);
-    return 0;
+
+    return newNode;
 }
 
 
-void* dequeue(Queue* queue) {
-    if (!queue || queue->m_dummy->m_next == queue->m_dummy) {
+void* dequeue(TSQueue* queue) {
+    if (!queue) {
         return NULL;
     }
 
@@ -79,7 +83,20 @@ void* dequeue(Queue* queue) {
     toDestroy->m_next->m_previous = toDestroy->m_previous;
     destroyNode(toDestroy);
     queue->m_size--;
-
     pthread_mutex_unlock(&queue->m_lock);
+
     return dataToReturn;
+}
+
+
+int isEmpty(TSQueue* queue) {
+    if (!queue) {
+        return -1;
+    }
+
+    pthread_mutex_lock(&queue->m_lock);
+    int empty = !(queue->m_size);
+    pthread_mutex_unlock(&queue->m_lock);
+
+    return empty;
 }

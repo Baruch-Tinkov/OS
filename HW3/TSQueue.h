@@ -1,0 +1,46 @@
+#ifndef TSQUEUE_H
+#define TSQUEUE_H
+
+#include <pthread.h>
+#include "QueueNode.h"
+
+/* Thread-safe queue. 
+*/
+typedef struct TSQueue {
+    int m_size;
+    /*  m_dummy->m_next always points to the first node in the queue.
+        m_dummy->m_previous always points to the last node in the queue.
+        Unless the queue is empty - in which case they both point to m_dummy itself. 
+    */
+    QueueNode* m_dummy; 
+    pthread_mutex_t m_lock;
+    pthread_cond_t m_condNotEmpty;
+} TSQueue;
+
+/*  @brief Make sure to call destroyQueue to avoid memory leaks. 
+    @returns An empty TSQueue on success, NULL on failure.
+*/
+TSQueue* createQueue();
+
+/*  @brief Does NOT free any internal data stored in the nodes.
+    @param queue Pointer to TSQueue to destroy.
+*/
+void destroyQueue(TSQueue* queue);
+
+/*  @param queue Pointer to TSQueue to enqueue into.
+    @param data Pointer to data to enqueue.
+    @returns A pointer to the enqueued node on success. NULL on failure.
+*/
+QueueNode* enqueue(TSQueue* queue, void* data);
+
+/*  @param queue Pointer to TSQueue to dequeue from.
+    @returns Pointer to data of the dequeued node.
+*/
+void* dequeue(TSQueue* queue);
+
+/*  @returns 1 if queue is empty, 0 otherwise. 
+    @returns Returns a negative value on failure.
+*/
+int isEmpty(TSQueue* queue);
+
+#endif // TSQUEUE_H
