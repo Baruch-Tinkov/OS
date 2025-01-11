@@ -12,10 +12,39 @@
 // Most of the work is done within routines written in request.c
 //
 
+// Thread-safe queue manager. Responsible to syncronize enqueues and dequeues to and from the correct queues.
+QueueManager* queManager;
+
+// Array of all worker threads stats. threads[0] contains the stats of the VIP worker thread.
+threads_stats* workerThreadsStats;    
 
 
+void* doWork(void* idArg) {
+    int id = *((int*)idArg);
+    free(idArg);
 
-
+    if (id == 0) {   // vip thread
+        while (1) {
+            Request* request = (Request*)vipDequeueRequest(queManager);
+            gettimeofday(&request->dispatch, NULL);
+            requestHandle(request->connfd, request->arrival, request->dispatch, workerThreadsStats[id]);
+            handleSignalsForVip(queManager);
+        }
+    } else {        // regular thread
+        while (1) {
+            QueueNode* requestNode = regularDequeueRequest(queManager);
+            if (!requestNode) {
+                fprintf(stderr, "regularDequeueRequest failed.\n");
+                exit(1);
+            }
+            Request* request = (Request*)requestNode->m_data;
+            gettimeofday(&request->dispatch, NULL);
+            requestHandle(request->connfd, request->arrival, request->dispatch, workerThreadsStats[id]);
+            handleSignalsForRegular(queManager, request);
+        }
+    }
+    return NULL;
+}
 
 /*  @param config the ServerConfig struct where schedalg is stored.
     @returns true if schedalg is legal, false otherwise.
@@ -46,49 +75,73 @@ void getargs(ServerConfig* config, int argc, char *argv[])
 int main(int argc, char *argv[])
 {
     struct sockaddr_in clientaddr;
-    int listenfd, connfd, clientlen;
+    int listenfd, clientlen;
     ServerConfig config;
+
+    // Populate config with the server's arguments
     getargs(&config, argc, argv);
     if (config.port < 1024 || config.numThreads <= 0 || config.queueSize <= 0 || !isLegalSchedAlg(&config)) {
         fprintf(stderr, "Illegal argument.\n");
         exit(1);
     }
 
-    // 
-    // HW3: Create some threads...
-    //
-    pthread_t* threads = malloc(sizeof(*threads) * config.numThreads);
-    if (!threads) {
-        fprintf(stderr, "Malloc failed.\n");
+    // Array of all worker threads. threads[0] is the VIP worker thread.
+    pthread_t* workerThreads = malloc(sizeof(pthread_t) * (config.numThreads + 1));
+
+    // Create the array of worker threads stats.
+    workerThreadsStats = malloc(sizeof(threads_stats) * (config.numThreads + 1));
+
+    // Create the queue manager which handles enqueuing, dequeuing, etc.
+    queManager = createManager(config.queueSize);
+
+    if (!workerThreads || !workerThreadsStats || !queManager) {
+        fprintf(stderr, "malloc failed.\n");
         exit(1);
     }
-    for (int i = 0 ; i < config.numThreads ; i++) {
 
+    // Create N+1 threads, give them IDs, and create a threads_stats struct for each thread,
+    // which is then placed in the workerThreadsStats array
+    for (int i = 0 ; i <= config.numThreads ; i++) {
+        workerThreadsStats[i] = malloc(sizeof(threads_stats));
+        int* idArg = malloc(sizeof(int));
+
+        if (!workerThreadsStats[i] || !idArg) {
+            fprintf(stderr, "malloc failed.\n");
+            exit(1);
+        }
+        workerThreadsStats[i]->id = i;
+        workerThreadsStats[i]->stat_req = 0;
+        workerThreadsStats[i]->dynm_req = 0;
+        workerThreadsStats[i]->total_req = 0;
+
+        if (!pthread_create(workerThreads[i], NULL, doWork, idArg)) {
+            fprintf(stderr, "pthread_create failed.\n");
+            exit(1);
+        }
     }
 
     listenfd = Open_listenfd(config.port);
+
+    // Accept requests and enqueue them according to the schedalg (config.schedalg)
     while (1) {
         clientlen = sizeof(clientaddr);
-        connfd = Accept(listenfd, (SA *)&clientaddr, (socklen_t *)&clientlen);
-        // 
-        // HW3: In general, don't handle the request in the main thread.
-        // Save the relevant info in a buffer and have one of the worker threads 
-        // do the work. 
-        // 
-        // only for demostration purposes:
-        threads_stats t = malloc(sizeof(threads_stats));
-        t->id = 0;
-        t->stat_req = 0;
-        t->dynm_req = 0;
-        t->total_req = 0;
-        struct timeval arrival, dispatch;
-        dispatch.tv_sec = 0; dispatch.tv_usec = 0;
-        arrival.tv_sec = 0; arrival.tv_usec = 0;
-        // only for demostration purposes
-        requestHandle(connfd, arrival, dispatch, t);
-        free(t);
-        Close(connfd);
+
+        Request* request = (Request*)malloc(sizeof(Request));
+        if (!request) {
+            exit(1);
+        }
+        request->dispatch.tv_sec = 0;
+        request->dispatch.tv_usec = 0;
+        request->connfd = Accept(listenfd, (SA *)&clientaddr, (socklen_t *)&clientlen);
+        request->isVip = getRequestMetaData(request->connfd);
+        gettimeofday(&request->arrival, NULL);
+        if (!enqueueRequest(queManager, (void*)request)) {
+            fprintf(stderr, "enqueueRequest failed.\n");
+            exit(1);
+        }
+        Close(request->connfd);
     }
+
 }
 
 

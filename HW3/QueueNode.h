@@ -7,8 +7,8 @@
 */
 typedef struct QueueNode {
     void* m_data;
-    QueueNode* m_next;
-    QueueNode* m_previous;
+    struct QueueNode* m_next;
+    struct QueueNode* m_previous;
 } QueueNode;
 
 /*  @brief Make sure to call destroyNode to avoid memory leaks.

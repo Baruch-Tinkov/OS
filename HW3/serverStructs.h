@@ -14,10 +14,12 @@ typedef struct ServerConfig {
 /*  Stores all data relevant to a request.
 */
 typedef struct Request {
-    int fd;
+    int connfd;
     int isVip;
     struct timeval arrival;
+    struct timeval dispatch;
 } Request;
+
 
 
 

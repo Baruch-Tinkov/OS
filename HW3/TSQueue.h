@@ -38,6 +38,13 @@ QueueNode* enqueue(TSQueue* queue, void* data);
 */
 void* dequeue(TSQueue* queue);
 
+/*  @brief Used to efficiently remove a fulfilled request from the active queue.
+    @param queue Pointer to the TSQueue to remove the node from.
+    @param node Pointer to the QueueNode to remove. Will become NULL after this function finishes.
+    @returns The data stored in node.
+*/
+void* removeNode(TSQueue* queue, QueueNode* node);
+
 /*  @returns 1 if queue is empty, 0 otherwise. 
     @returns Returns a negative value on failure.
 */

@@ -60,19 +60,23 @@ QueueNode* enqueueRequest(QueueManager* manager, void* data) {
         return NULL;
     }
 
-    Request* 
-    TSQueue* targetQueue = (isVip) ? manager->m_vip : manager->m_regular;
+    Request* request = (Request*)data;
+    TSQueue* targetQueue = (request->isVip) ? manager->m_vip : manager->m_regular;
+
     pthread_mutex_lock(&manager->m_lock);
+    manager->attemptingToEnqueue = 1;
     while (managerIsFull(manager)) {
         pthread_cond_wait(&manager->m_condNotFull, &manager->m_lock);
     }
+    manager->attemptingToEnqueue = 0;
+
     QueueNode* newNode = enqueue(targetQueue, data);
     if (!newNode) {
         pthread_mutex_unlock(&manager->m_lock);
         return NULL;
     }
-    
-    if (isEmpty(manager->m_vip)) {
+
+    if (isEmpty(manager->m_vip) && !manager->m_isVipThreadActive) {
         pthread_cond_signal(&manager->m_condCanHandleRegular);
     } else {
         pthread_cond_signal(&manager->m_condCanHandleVip);
@@ -89,7 +93,7 @@ QueueNode* regularDequeueRequest(QueueManager* manager) {
     }
 
     pthread_mutex_lock(&manager->m_lock);
-    while (!isEmpty(manager->m_vip) || isEmpty(manager->m_regular)) {
+    while (!isEmpty(manager->m_vip) || manager->m_isVipThreadActive || isEmpty(manager->m_regular)) {
         pthread_cond_wait(&manager->m_condCanHandleRegular, &manager->m_lock);
     }
 
@@ -105,6 +109,7 @@ QueueNode* regularDequeueRequest(QueueManager* manager) {
     return enqueuedNode;
 }
 
+
 void* vipDequeueRequest(QueueManager* manager) {
     if (!manager) {
         return NULL;
@@ -115,10 +120,59 @@ void* vipDequeueRequest(QueueManager* manager) {
         pthread_cond_wait(&manager->m_condCanHandleVip, &manager->m_lock);
     }
     void* data = dequeue(manager->m_vip);
-    manager->m_isVipThreadActive = 1;
+    manager->m_isVipThreadActive = 1;   // remember to set it back to 0 after the thread finishes handling the request.
     pthread_mutex_unlock(&manager->m_lock);
 
     return data;
+}
+
+
+void handleSignalsForVip(QueueManager* manager) {
+    if (!manager) {
+        return;
+    }
+
+    pthread_mutex_lock(&manager->m_lock);
+    manager->m_isVipThreadActive = 0;
+    if (manager->attemptingToEnqueue) {     // the main thread will handle sending the correct signal.
+        pthread_cond_signal(&manager->m_condNotFull);   
+    } 
+    else if (isEmpty(manager->m_vip) && !isEmpty(manager->m_regular)) { // wake up a regular worker thread if there are no VIP requests enqueued.
+        pthread_cond_signal(&manager->m_condCanHandleRegular);
+    }
+    pthread_mutex_unlock(&manager->m_lock);
+}
+
+
+void handleSignalsForRegular(QueueManager* manager, QueueNode* node) {
+    if (!manager || !node) {
+        return;
+    }
+
+    pthread_mutex_lock(&manager->m_lock);
+    removeNode(manager->m_active, node);
+    if (manager->attemptingToEnqueue) {     // the main thread will handle sending the correct signal
+        pthread_cond_signal(&manager->m_condNotFull);   
+    } 
+    else if (isEmpty(manager->m_vip) && !manager->m_isVipThreadActive && !isEmpty(manager->m_regular)) {  // wake up a regular worker thread if there are no VIP requests enqueued.
+        pthread_cond_signal(&manager->m_condCanHandleRegular);
+    } 
+    else if (!isEmpty(manager->m_vip)) {    // wake up the VIP worker thread if there are VIP requests enqueued.
+        pthread_cond_signal(&manager->m_condCanHandleVip);
+    }
+    pthread_mutex_unlock(&manager->m_lock);
+}
+
+
+/*
+void toggleVipActive(QueueManager* manager) {
+    if (!manager) {
+        return;
+    }
+
+    pthread_mutex_lock(&manager->m_lock);
+    manager->m_isVipThreadActive = (manager->m_isVipThreadActive) ? 0 : 1;
+    pthread_mutex_unlock(&manager->m_lock);
 }
 
 
@@ -126,9 +180,11 @@ int sendRegularSignal(QueueManager* manager) {
     if (!manager) {
         return 1;
     }
+
     pthread_mutex_lock(&manager->m_lock);
     pthread_cond_signal(&manager->m_condCanHandleRegular);
     pthread_mutex_unlock(&manager->m_lock);
+
     return 0;
 }
 
@@ -137,9 +193,11 @@ int sendVipSignal(QueueManager* manager) {
     if (!manager) {
         return 1;
     }
+
     pthread_mutex_lock(&manager->m_lock);
     pthread_cond_signal(&manager->m_condCanHandleVip);
     pthread_mutex_unlock(&manager->m_lock);
+
     return 0;
 }
 
@@ -148,8 +206,53 @@ int sendNotFullSignal(QueueManager* manager) {
     if (!manager) {
         return 1;
     }
+
     pthread_mutex_lock(&manager->m_lock);
     pthread_cond_signal(&manager->m_condNotFull);
     pthread_mutex_unlock(&manager->m_lock);
+
     return 0;
 }
+
+
+int isVipQueEmpty(QueueManager* manager) {
+    if (!manager) {
+        return -1;
+    }
+
+    int answer;
+    pthread_mutex_lock(&manager->m_lock);
+    answer = isEmpty(manager->m_vip);
+    pthread_mutex_unlock(&manager->m_lock);
+
+    return answer;
+}
+
+
+int isRegularQueEmpty(QueueManager* manager) {
+    if (!manager) {
+        return -1;
+    }
+
+    int answer;
+    pthread_mutex_lock(&manager->m_lock);
+    answer = isEmpty(manager->m_regular);
+    pthread_mutex_unlock(&manager->m_lock);
+    
+    return answer;
+}
+
+
+int isVipActive(QueueManager* manager) {
+    if (!manager) {
+        return -1;
+    }
+
+    int answer;
+    pthread_mutex_lock(&manager->m_lock);
+    answer = manager->m_isVipThreadActive;
+    pthread_mutex_unlock(&manager->m_lock);
+    
+    return answer;
+}
+*/

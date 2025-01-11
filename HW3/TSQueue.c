@@ -44,15 +44,15 @@ QueueNode* enqueue(TSQueue* queue, void* data) {
         return NULL;
     }
 
+    QueueNode* dummy = queue->m_dummy;
+
     pthread_mutex_lock(&queue->m_lock);
     QueueNode* newNode = createNode();
     if (!newNode) {
         pthread_mutex_unlock(&queue->m_lock);
         return NULL;
     }
-
     newNode->m_data = data;
-    QueueNode* dummy = queue->m_dummy;
 
     dummy->m_previous->m_next = newNode;
     newNode->m_previous = dummy->m_previous;
@@ -71,14 +71,15 @@ void* dequeue(TSQueue* queue) {
         return NULL;
     }
 
+    QueueNode* dummy = queue->m_dummy;
+
     pthread_mutex_lock(&queue->m_lock);
     while (queue->m_size == 0) {
         pthread_cond_wait(&queue->m_condNotEmpty, &queue->m_lock);
     }
-    QueueNode* dummy = queue->m_dummy;
+
     QueueNode* toDestroy = dummy->m_next;
     void* dataToReturn = toDestroy->m_data;
-
     toDestroy->m_previous->m_next = toDestroy->m_next;
     toDestroy->m_next->m_previous = toDestroy->m_previous;
     destroyNode(toDestroy);
@@ -86,6 +87,26 @@ void* dequeue(TSQueue* queue) {
     pthread_mutex_unlock(&queue->m_lock);
 
     return dataToReturn;
+}
+
+
+void* removeNode(TSQueue* queue, QueueNode* node) {
+    if (!queue || !node) {
+        return NULL;
+    }
+    QueueNode* dummy = queue->m_dummy;
+    if (node == dummy) {
+        return NULL;
+    }
+
+    pthread_mutex_lock(&queue->m_lock);
+    void* dataToReturn = node->m_data;
+    node->m_previous->m_next = node->m_next;
+    node->m_next->m_previous = node->m_previous;
+    destroyNode(node);
+    node = NULL;
+    queue->m_size--;
+    pthread_mutex_unlock(&queue->m_lock);
 }
 
 
