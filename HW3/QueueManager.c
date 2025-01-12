@@ -210,12 +210,13 @@ void handleSignalsForThread(QueueManager* manager, int isVipThread) {
         manager->m_activeCount--;
     }
     
-    if (manager->attemptingToEnqueue && managerIsEmpty(manager)) {
-        pthread_cond_signal(&manager->m_condEmpty);
+    if (manager->attemptingToEnqueue) {
+        if (managerIsEmpty(manager) && !strcasecmp(manager->m_schedalg, "bf")) {
+            pthread_cond_signal(&manager->m_condEmpty);
+        } else {
+            pthread_cond_signal(&manager->m_condNotFull);
+        }
     }
-    else if (manager->attemptingToEnqueue) {
-        pthread_cond_signal(&manager->m_condNotFull);
-    } 
     else if (isQueEmpty(manager->m_vip) && (!manager->m_isVipThreadActive) && (!isQueEmpty(manager->m_regular))) {
         pthread_cond_signal(&manager->m_condCanHandleRegular);
     }
