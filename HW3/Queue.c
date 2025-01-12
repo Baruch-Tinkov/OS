@@ -25,6 +25,7 @@ void destroyQueue(Queue* queue) {
     if (!queue) {
         return;
     }
+
     QueueNode* next = queue->m_dummy->m_next;
     while (next != queue->m_dummy) {
         QueueNode* toDestroy = next;
@@ -67,7 +68,7 @@ void* disconnectNode(QueueNode* node) {
 }
 
 
-void* dequeue(Queue* queue) {
+void* dequeueHead(Queue* queue) {
     if (isQueEmpty(queue)) {
         return NULL;
     }
@@ -81,7 +82,7 @@ void* dequeue(Queue* queue) {
 }
 
 
-void* reverseDequeue(Queue* queue) {
+void* dequeueTail(Queue* queue) {
     if (isQueEmpty(queue)) {
         return NULL;
     }
@@ -93,6 +94,7 @@ void* reverseDequeue(Queue* queue) {
 
     return dataToReturn;
 }
+
 
 void* dequeueAtIndex(Queue* queue, int index) {
     if (!queue || index < 0 || index >= queue->m_size) {
@@ -120,7 +122,7 @@ void* dequeueAtIndex(Queue* queue, int index) {
     return dataToReturn;
 }
 
-
+/*
 void* removeNode(Queue* queue, QueueNode* node) {
     if (!queue || !node) {
         return NULL;
@@ -137,6 +139,7 @@ void* removeNode(Queue* queue, QueueNode* node) {
 
     return dataToReturn;
 }
+*/
 
 
 int isQueEmpty(Queue* queue) {

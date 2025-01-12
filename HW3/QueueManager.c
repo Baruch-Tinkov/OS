@@ -83,14 +83,16 @@ QueueManager* enqueueRequest(QueueManager* manager, void* data) {
 
     manager->attemptingToEnqueue = 1;
 
-    if (!strcasecmp(manager->m_schedalg, "block")) {   // Block
+    // Block policy
+    if (!strcasecmp(manager->m_schedalg, "block")) {
         while (managerIsFull(manager)) {    // Block while the manager is full
             pthread_cond_wait(&manager->m_condNotFull, &manager->m_lock);
         }
     }
-    else if (!strcasecmp(manager->m_schedalg, "dh") && managerIsFull(manager)) {   // Drop Head
+    // Drop-Head policy
+    else if (!strcasecmp(manager->m_schedalg, "dh") && managerIsFull(manager)) {
         if (!isQueEmpty(manager->m_regular)) { // If regular queue is NOT empty, drop the head
-            Request* requestToRemove = (Request*)dequeue(manager->m_regular);
+            Request* requestToRemove = (Request*)dequeueHead(manager->m_regular);
             Close(requestToRemove->connfd);
             free(requestToRemove);
         } else {                            // Otherwise, if the regular queue is empty - block
@@ -99,10 +101,11 @@ QueueManager* enqueueRequest(QueueManager* manager, void* data) {
             }
         }
     }
-    else if (!strcasecmp(manager->m_schedalg, "dt") && managerIsFull(manager)) {   // Drop Tail
+    // Drop-Tail policy
+    else if (!strcasecmp(manager->m_schedalg, "dt") && managerIsFull(manager)) {
         if (!isQueEmpty(manager->m_regular)) { // If regular queue is NOT empty:
             if (request->isVip) {           // And (1) current request is VIP, drop the tail
-                Request* requestToRemove = (Request*)reverseDequeue(manager->m_regular);
+                Request* requestToRemove = (Request*)dequeueTail(manager->m_regular);
                 Close(requestToRemove->connfd);
                 free(requestToRemove);
             } else {                        // Or (2) current request is regular, drop the request
@@ -118,7 +121,8 @@ QueueManager* enqueueRequest(QueueManager* manager, void* data) {
             }
         }
     }
-    else if (!strcasecmp(manager->m_schedalg, "bf") && managerIsFull(manager)) {   // Block Flush
+    // Block-Flush policy
+    else if (!strcasecmp(manager->m_schedalg, "bf") && managerIsFull(manager)) {
         while (!managerIsEmpty(manager)) {  // Block until the manager is empty
             pthread_cond_wait(&manager->m_condEmpty, &manager->m_lock); 
         }   
@@ -130,7 +134,8 @@ QueueManager* enqueueRequest(QueueManager* manager, void* data) {
             return manager;
         }
     }
-    else if (!strcasecmp(manager->m_schedalg, "random") && managerIsFull(manager)) {   // Drop Random
+    // Random Drop policy
+    else if (!strcasecmp(manager->m_schedalg, "random") && managerIsFull(manager)) {
         if (!isQueEmpty(manager->m_regular)) {
             int numToDrop = (int)((getQueSize(manager->m_regular) + 1) / 2);
             for (int i = 0 ; i < numToDrop ; i++) {
@@ -138,6 +143,10 @@ QueueManager* enqueueRequest(QueueManager* manager, void* data) {
                 Request* request = (Request*)dequeueAtIndex(manager->m_regular, indexToRemove);
                 Close(request->connfd);
                 free(request);
+            }
+        } else {
+            while (managerIsFull(manager)) {
+                pthread_cond_wait(&manager->m_condNotFull, &manager->m_lock);
             }
         }
     }
@@ -150,13 +159,14 @@ QueueManager* enqueueRequest(QueueManager* manager, void* data) {
         fprintf(stderr, "enqueue failed.\n");
         return NULL;
     }
+
     if (isQueEmpty(manager->m_vip) && !manager->m_isVipThreadActive) {
         pthread_cond_signal(&manager->m_condCanHandleRegular);
     } else {
         pthread_cond_signal(&manager->m_condCanHandleVip);
     }
-    pthread_mutex_unlock(&manager->m_lock);
 
+    pthread_mutex_unlock(&manager->m_lock);
     return manager;
 }
 
@@ -167,15 +177,15 @@ void* regularDequeueRequest(QueueManager* manager) {
     }
 
     pthread_mutex_lock(&manager->m_lock);
+
     while (!isQueEmpty(manager->m_vip) || manager->m_isVipThreadActive || isQueEmpty(manager->m_regular)) {
         pthread_cond_wait(&manager->m_condCanHandleRegular, &manager->m_lock);
     }
-
-    void* data = dequeue(manager->m_regular);
+    void* data = dequeueHead(manager->m_regular);
     manager->m_activeCount++;
+
     pthread_mutex_unlock(&manager->m_lock);
 
-    // Useful pointer if we want to efficiently remove this node from the queue in the future using removeNode().
     return data;
 }
 
@@ -186,11 +196,13 @@ void* vipDequeueRequest(QueueManager* manager) {
     }
 
     pthread_mutex_lock(&manager->m_lock);
+
     while (isQueEmpty(manager->m_vip)) {
         pthread_cond_wait(&manager->m_condCanHandleVip, &manager->m_lock);  // logically, only the main thread can wake the VIP thread up
     }
-    void* data = dequeue(manager->m_vip);
+    void* data = dequeueHead(manager->m_vip);
     manager->m_isVipThreadActive = 1;   // remember to set it back to 0 after the thread finishes handling the request.
+
     pthread_mutex_unlock(&manager->m_lock);
 
     return data;

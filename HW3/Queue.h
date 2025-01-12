@@ -30,16 +30,15 @@ void destroyQueue(Queue* queue);
 */
 QueueNode* enqueue(Queue* queue, void* data);
 
-/*  @param queue Pointer to Queue to dequeue from.
+/*  @param queue Pointer to Queue to dequeue head from.
     @returns Pointer to data of the dequeued node on success, NULL if arguments are illegal.
 */
-void* dequeue(Queue* queue);
+void* dequeueHead(Queue* queue);
 
-/*  @brief Unlike dequeue which removes the head, reverseDequeue removes the tail.
-    @param queue Pointer to Queue to dequeue from.
+/*  @param queue Pointer to Queue to dequeue tail from.
     @returns Pointer to data of the dequeued node on success, NULL if arguments are illegal.
 */
-void* reverseDequeue(Queue* queue);
+void* dequeueTail(Queue* queue);
 
 /*  @brief Removes a node with a certain index.
     @param queue Pointer to Queue to dequeue from.
@@ -53,7 +52,7 @@ void* dequeueAtIndex(Queue* queue, int index);
     @param node Pointer to the QueueNode to remove. Will become NULL after this function finishes.
     @returns The data stored in node.
 */
-void* removeNode(Queue* queue, QueueNode* node);
+//void* removeNode(Queue* queue, QueueNode* node);
 
 /*  @returns 1 if queue is empty, 0 otherwise. 
     @returns Returns a negative value on failure.
