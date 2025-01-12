@@ -76,6 +76,14 @@ void getargs(ServerConfig* config, int argc, char *argv[])
     strcpy(config->schedalg, argv[4]);
 }
 
+
+
+
+
+
+
+
+
 int main(int argc, char *argv[])
 {
     struct sockaddr_in clientaddr;
@@ -96,7 +104,7 @@ int main(int argc, char *argv[])
     workerThreadsStats = malloc(sizeof(threads_stats) * (config.numThreads + 1));
 
     // Create the queue manager which handles enqueuing, dequeuing, etc.
-    queManager = createManager(config.queueSize);
+    queManager = createManager(config.queueSize, config.schedalg);
 
     if (!workerThreads || !workerThreadsStats || !queManager) {
         fprintf(stderr, "malloc failed.\n");
@@ -138,7 +146,7 @@ int main(int argc, char *argv[])
         request->isVip = getRequestMetaData(request->connfd);
         gettimeofday(&request->arrival, NULL);
 
-        if (!enqueueRequest(queManager, (void*)request, config.schedalg)) {
+        if (!enqueueRequest(queManager, (void*)request)) {
             fprintf(stderr, "enqueueRequest failed.\n");
             exit(1);
         }

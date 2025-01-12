@@ -34,15 +34,22 @@ void destroyQueue(TSQueue* queue);
 QueueNode* enqueue(TSQueue* queue, void* data);
 
 /*  @param queue Pointer to TSQueue to dequeue from.
-    @returns Pointer to data of the dequeued node.
+    @returns Pointer to data of the dequeued node on success, NULL if arguments are illegal.
 */
 void* dequeue(TSQueue* queue);
 
 /*  @brief Unlike dequeue which removes the head, reverseDequeue removes the tail.
     @param queue Pointer to TSQueue to dequeue from.
-    @returns Pointer to data of the dequeued node.
+    @returns Pointer to data of the dequeued node on success, NULL if arguments are illegal.
 */
 void* reverseDequeue(TSQueue* queue);
+
+/*  @brief Removes a node with a certain index.
+    @param queue Pointer to TSQueue to dequeue from.
+    @param index The index of the node to dequeue.
+    @returns Pointer to data of the dequeued node on success, NULL if arguments are illegal.
+*/
+void* dequeueByIndex(TSQueue* queue, int index);
 
 /*  @brief Used to efficiently remove a fulfilled request from the active queue.
     @param queue Pointer to the TSQueue to remove the node from.
@@ -54,6 +61,11 @@ void* removeNode(TSQueue* queue, QueueNode* node);
 /*  @returns 1 if queue is empty, 0 otherwise. 
     @returns Returns a negative value on failure.
 */
-int isEmpty(TSQueue* queue);
+int isQueEmpty(TSQueue* queue);
+
+/*  @param queue Pointer to the TSQueue to query.
+    @returns Returns a negative value on failure.
+*/
+int getQueSize(TSQueue* queue);
 
 #endif // TSQUEUE_H

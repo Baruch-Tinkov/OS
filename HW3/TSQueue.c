@@ -113,6 +113,31 @@ void* reverseDequeue(TSQueue* queue) {
     return dataToReturn;
 }
 
+void* dequeueByIndex(TSQueue* queue, int index) {
+    if (!queue || index < 0) {
+        return NULL;
+    }
+
+    pthread_mutex_lock(&queue->m_lock);
+    if (index >= queue->m_size) {
+        pthread_mutex_unlock(&queue->m_lock);
+        return NULL;
+    }
+
+    QueueNode* toRemove = queue->m_dummy->m_next;
+    for (int i = 1 ; i < index ; i++) {
+        toRemove = toRemove->m_next;
+    }
+    void* dataToReturn = toRemove->m_data;
+    toRemove->m_previous->m_next = toRemove->m_next;
+    toRemove->m_next->m_previous = toRemove->m_previous;
+    destroyNode(toRemove);
+    queue->m_size--;
+    pthread_mutex_unlock(&queue->m_lock);
+
+    return dataToReturn;
+}
+
 
 void* removeNode(TSQueue* queue, QueueNode* node) {
     if (!queue || !node) {
@@ -123,8 +148,9 @@ void* removeNode(TSQueue* queue, QueueNode* node) {
         return NULL;
     }
 
-    pthread_mutex_lock(&queue->m_lock);
     void* dataToReturn = node->m_data;
+
+    pthread_mutex_lock(&queue->m_lock);
     node->m_previous->m_next = node->m_next;
     node->m_next->m_previous = node->m_previous;
     destroyNode(node);
@@ -136,7 +162,7 @@ void* removeNode(TSQueue* queue, QueueNode* node) {
 }
 
 
-int isEmpty(TSQueue* queue) {
+int isQueEmpty(TSQueue* queue) {
     if (!queue) {
         return -1;
     }
@@ -146,4 +172,17 @@ int isEmpty(TSQueue* queue) {
     pthread_mutex_unlock(&queue->m_lock);
 
     return empty;
+}
+
+
+int getQueSize(TSQueue* queue) {
+    if (!queue) {
+        return -1;
+    }
+
+    pthread_mutex_lock(&queue->m_lock);
+    int size = !(queue->m_size);
+    pthread_mutex_unlock(&queue->m_lock);
+
+    return size;
 }

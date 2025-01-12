@@ -5,10 +5,14 @@
 #include "serverStructs.h"
 #include "segel.h"
 
+
+/*  Handles enqueuing and dequeuing requests.
+*/
 typedef struct QueueManager {
-    int m_capacity;
+    int m_capacity;             // The total number of requests that can be managed at any time (enqueued + processed).
+    char* m_schedalg;           // Overloading policy of the manager (block, dh, dt, bf, random)
     TSQueue* m_regular;         // Queue of regular requests awaiting to be processed. 
-    TSQueue* m_active;          // Queue of regular requests currently being processed.
+    TSQueue* m_active;          // Queue of regular requests currently being processed. (can probably be replaced with a simply counter)
     TSQueue* m_vip;             // Queue of VIP requests awaiting to be processed. 
     int m_isVipThreadActive;    // Holds 1 if the VIP thread is processing a request, 0 otherwise.
     int attemptingToEnqueue;    // Holds 1 if the main thread is attempting to enqueue a request. 
@@ -16,13 +20,14 @@ typedef struct QueueManager {
     pthread_cond_t m_condCanHandleRegular;
     pthread_cond_t m_condCanHandleVip;
     pthread_cond_t m_condNotFull;
+    pthread_cond_t m_condEmpty;
 
 } QueueManager;
 
 /*  @param capacity How many requests this manager is allowed to manage at any given time (buffered + active).
     @returns Pointer to a new QueueManager on success, NULL on failure.
 */
-QueueManager* createManager(int capacity);
+QueueManager* createManager(int capacity, char* schedalg);
 
 /*  @brief Does NOT destroy any internal data stored in the queues.
     @param manager Pointer to QueueManager to destroy.
@@ -41,7 +46,7 @@ int managerIsFull(QueueManager* manager);
     @param schedalg The overloading policy.
     @returns Pointer to the manager on success, NULL on failure.
 */
-QueueManager* enqueueRequest(QueueManager* manager, void* data, char* schedalg);
+QueueManager* enqueueRequest(QueueManager* manager, void* data);
 
 /*  @brief Used by threads that handle regular requests only.
     Reminder: Send an m_condNotFull signal after a worker thread finishes handling the request.
@@ -57,7 +62,6 @@ QueueNode* regularDequeueRequest(QueueManager* manager);
 */
 void* vipDequeueRequest(QueueManager* manager);
 
-
 /*  @brief Handles sending the correct signals for the VIP thread after it finished handling a request.
     Do not use in any function defined in the QueueManager.h header as it might cause a deadlock.
 */
@@ -69,68 +73,5 @@ void handleSignalsForVip(QueueManager* manager);
 */
 void handleSignalsForRegular(QueueManager* manager, QueueNode* node);
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-/* ========== PROBABLY NEED TO DELETE THESE ========== */
-
-/*  @brief Safely toggles m_isVipThreadActive. 
-    Do not use in any function defined in the QueueManager.h header as it might cause a deadlock.
-*/
-void toggleVipActive(QueueManager* manager);
-
-/*  @brief Safely send m_condCanHandleRegular signal.
-    Do not use in any function defined in the QueueManager.h header as it might cause a deadlock.
-    @param manager Manager to send signal in.
-    @returns 0 on success, 1 on failure.
-*/
-int sendRegularSignal(QueueManager* manager);
-
-/*  @brief Safely send m_condCanHandleVip signal.
-    Do not use in any function defined in the QueueManager.h header as it might cause a deadlock.
-    @param manager Manager to send signal in.
-    @returns 0 on success, 1 on failure.
-*/
-int sendVipSignal(QueueManager* manager);
-
-/*  @brief Safely send m_condNotFull signal.
-    Do not use in any function defined in the QueueManager.h header as it might cause a deadlock.
-    @param manager Manager to send signal in.
-    @returns 0 on success, 1 on failure.
-*/
-int sendNotFullSignal(QueueManager* manager);
-
-/*  @brief Safely check if the VIP queue is empty.
-    Do not use in any function defined in the QueueManager.h header as it might cause a deadlock.
-    @param manager Manager to send queue in.
-    @returns 1 if it's empty, 0 if it's not, -1 on failure.
-*/
-int isVipQueEmpty(QueueManager* manager);
-
-/*  @brief Safely check if the regular queue is empty.
-    Do not use in any function defined in the QueueManager.h header as it might cause a deadlock.
-    @param manager Manager to send queue in.
-    @returns 1 if it's empty, 0 if it's not, -1 on failure.
-*/
-int isRegularQueEmpty(QueueManager* manager);
-
-/*  @brief Safely check if the VIP thread is currently processing a request.
-    Do not use in any function defined in the QueueManager.h header as it might cause a deadlock.
-    @param manager Manager to send queue in.
-    @returns 1 if VIP is active, 0 if it's not, -1 on failure.
-*/
-int isVipActive(QueueManager* manager);
 
 #endif // QUEUEMANAGER_H
