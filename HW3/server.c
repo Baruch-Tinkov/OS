@@ -19,15 +19,17 @@ QueueManager* queManager;
 threads_stats* workerThreadsStats;    
 
 
-void* doWork(void* idArg) {
-    int id = *((int*)idArg);
-    free(idArg);
+void* doWork(void* threadStats) {
+    threads_stats stats = (threads_stats)threadStats;
+    int id = stats->id;
 
     if (id == 0) {   // vip thread
         while (1) {
             Request* request = (Request*)vipDequeueRequest(queManager);
             gettimeofday(&request->dispatch, NULL);
             requestHandle(request->connfd, request->arrival, request->dispatch, workerThreadsStats[id]);
+            Close(request->connfd);
+            free(request);
             handleSignalsForVip(queManager);
         }
     } else {        // regular thread
@@ -40,7 +42,9 @@ void* doWork(void* idArg) {
             Request* request = (Request*)requestNode->m_data;
             gettimeofday(&request->dispatch, NULL);
             requestHandle(request->connfd, request->arrival, request->dispatch, workerThreadsStats[id]);
-            handleSignalsForRegular(queManager, request);
+            Close(request->connfd);
+            free(request);
+            handleSignalsForRegular(queManager, requestNode);
         }
     }
     return NULL;
@@ -103,9 +107,8 @@ int main(int argc, char *argv[])
     // which is then placed in the workerThreadsStats array
     for (int i = 0 ; i <= config.numThreads ; i++) {
         workerThreadsStats[i] = malloc(sizeof(threads_stats));
-        int* idArg = malloc(sizeof(int));
 
-        if (!workerThreadsStats[i] || !idArg) {
+        if (!workerThreadsStats[i]) {
             fprintf(stderr, "malloc failed.\n");
             exit(1);
         }
@@ -113,8 +116,7 @@ int main(int argc, char *argv[])
         workerThreadsStats[i]->stat_req = 0;
         workerThreadsStats[i]->dynm_req = 0;
         workerThreadsStats[i]->total_req = 0;
-
-        if (!pthread_create(workerThreads[i], NULL, doWork, idArg)) {
+        if (pthread_create(&workerThreads[i], NULL, doWork, (void*)workerThreadsStats[i])) {
             fprintf(stderr, "pthread_create failed.\n");
             exit(1);
         }
@@ -135,13 +137,12 @@ int main(int argc, char *argv[])
         request->connfd = Accept(listenfd, (SA *)&clientaddr, (socklen_t *)&clientlen);
         request->isVip = getRequestMetaData(request->connfd);
         gettimeofday(&request->arrival, NULL);
-        if (!enqueueRequest(queManager, (void*)request)) {
+
+        if (!enqueueRequest(queManager, (void*)request, config.schedalg)) {
             fprintf(stderr, "enqueueRequest failed.\n");
             exit(1);
         }
-        Close(request->connfd);
     }
-
 }
 
 

@@ -367,3 +367,17 @@ HW1/skeleton_smash/Tests/runner/runner2.sh
 HW3/server-files.zip
 HW1/skeleton_smash/smash
 HW1/skeleton_smash/Tests_updated.zip
+HW3/client
+HW3/client.o
+HW3/QueueNode.o
+HW3/request.o
+HW3/segel.o
+HW3/server.o
+HW3/TSQueue.o
+HW3/public/favicon.ico
+HW3/public/home.html
+HW3/public/output.cgi
+HW3/QueueManager.o
+HW3/output.cgi
+HW3/.vscode/launch.json
+HW3/.vscode/tasks.json

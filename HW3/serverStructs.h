@@ -7,7 +7,7 @@ typedef struct ServerConfig {
     int port;
     int numThreads;
     int queueSize;
-    char* schedalg;
+    char schedalg[7];
 } ServerConfig;
 
 

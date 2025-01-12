@@ -38,6 +38,12 @@ QueueNode* enqueue(TSQueue* queue, void* data);
 */
 void* dequeue(TSQueue* queue);
 
+/*  @brief Unlike dequeue which removes the head, reverseDequeue removes the tail.
+    @param queue Pointer to TSQueue to dequeue from.
+    @returns Pointer to data of the dequeued node.
+*/
+void* reverseDequeue(TSQueue* queue);
+
 /*  @brief Used to efficiently remove a fulfilled request from the active queue.
     @param queue Pointer to the TSQueue to remove the node from.
     @param node Pointer to the QueueNode to remove. Will become NULL after this function finishes.

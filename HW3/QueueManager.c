@@ -1,5 +1,6 @@
 #include "QueueManager.h"
 
+
 QueueManager* createManager(int capacity) {
     QueueManager* manager = (QueueManager*)malloc(sizeof(QueueManager));
     if (!manager) {
@@ -55,7 +56,16 @@ int managerIsFull(QueueManager* manager) {
 }
 
 
-QueueNode* enqueueRequest(QueueManager* manager, void* data) {
+void enqueueSendSignals(QueueManager* manager) {
+    if (isEmpty(manager->m_vip) && !manager->m_isVipThreadActive) {
+        pthread_cond_signal(&manager->m_condCanHandleRegular);
+    } else {
+        pthread_cond_signal(&manager->m_condCanHandleVip);
+    }
+}
+
+
+QueueManager* enqueueRequest(QueueManager* manager, void* data, char* schedalg) {
     if (!manager || !data) {
         return NULL;
     }
@@ -65,25 +75,56 @@ QueueNode* enqueueRequest(QueueManager* manager, void* data) {
 
     pthread_mutex_lock(&manager->m_lock);
     manager->attemptingToEnqueue = 1;
-    while (managerIsFull(manager)) {
-        pthread_cond_wait(&manager->m_condNotFull, &manager->m_lock);
+    if (!strcasecmp(schedalg, "block")) {   // Block
+        while (managerIsFull(manager)) {    // Block while the manager is full
+            pthread_cond_wait(&manager->m_condNotFull, &manager->m_lock);
+        }
     }
-    manager->attemptingToEnqueue = 0;
+    else if (!strcasecmp(schedalg, "dh") && managerIsFull(manager)) {   // Drop Head
+        if (!isEmpty(manager->m_regular)) { // If regular queue is NOT empty, drop the head
+            Request* requestToRemove = (Request*)dequeue(manager->m_regular);
+            Close(requestToRemove->connfd);
+            free(requestToRemove);
+        } else {                            // Otherwise, if the regular queue is empty - block
+            while (managerIsFull(manager)) {
+                pthread_cond_wait(&manager->m_condNotFull, &manager->m_lock);
+            }
+        }
+    }
+    else if (!strcasecmp(schedalg, "dt") && managerIsFull(manager)) {   // Drop Tail
+        if (!isEmpty(manager->m_regular)) { // If regular queue is NOT empty:
+            if (request->isVip) {           // And (1) current request is VIP, drop the tail
+                Request* requestToRemove = (Request*)reverseDequeue(manager->m_regular);
+                Close(requestToRemove->connfd);
+                free(requestToRemove);
+            } else {                        // Or (2) current request is regular, drop the request
+                Close(request->connfd);
+                free(request);
+            }
+        } else {                            // Otherwise, if the regular queue is empty - block
+            while (managerIsFull(manager)) {
+                pthread_cond_wait(&manager->m_condNotFull, &manager->m_lock);
+            }
+        }
+    }
+    else if (!strcasecmp(schedalg, "bf") && managerIsFull(manager)) {   // Block Flush
+
+    }
+    else if (!strcasecmp(schedalg, "random") && managerIsFull(manager)) {   // Drop Random
+
+    }
+
+            manager->attemptingToEnqueue = 0;
 
     QueueNode* newNode = enqueue(targetQueue, data);
     if (!newNode) {
         pthread_mutex_unlock(&manager->m_lock);
         return NULL;
     }
-
-    if (isEmpty(manager->m_vip) && !manager->m_isVipThreadActive) {
-        pthread_cond_signal(&manager->m_condCanHandleRegular);
-    } else {
-        pthread_cond_signal(&manager->m_condCanHandleVip);
-    }
+    enqueueSendSignals(manager);
     pthread_mutex_unlock(&manager->m_lock);
 
-    return newNode;
+    return manager;
 }
 
 

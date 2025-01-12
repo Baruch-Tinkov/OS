@@ -90,6 +90,30 @@ void* dequeue(TSQueue* queue) {
 }
 
 
+void* reverseDequeue(TSQueue* queue) {
+    if (!queue) {
+        return NULL;
+    }
+
+    QueueNode* dummy = queue->m_dummy;
+
+    pthread_mutex_lock(&queue->m_lock);
+    while (queue->m_size == 0) {
+        pthread_cond_wait(&queue->m_condNotEmpty, &queue->m_lock);
+    }
+
+    QueueNode* toDestroy = dummy->m_previous;
+    void* dataToReturn = toDestroy->m_data;
+    toDestroy->m_previous->m_next = toDestroy->m_next;
+    toDestroy->m_next->m_previous = toDestroy->m_previous;
+    destroyNode(toDestroy);
+    queue->m_size--;
+    pthread_mutex_unlock(&queue->m_lock);
+
+    return dataToReturn;
+}
+
+
 void* removeNode(TSQueue* queue, QueueNode* node) {
     if (!queue || !node) {
         return NULL;
@@ -107,6 +131,8 @@ void* removeNode(TSQueue* queue, QueueNode* node) {
     node = NULL;
     queue->m_size--;
     pthread_mutex_unlock(&queue->m_lock);
+
+    return dataToReturn;
 }
 
 

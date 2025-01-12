@@ -3,6 +3,7 @@
 
 #include "TSQueue.h"
 #include "serverStructs.h"
+#include "segel.h"
 
 typedef struct QueueManager {
     int m_capacity;
@@ -37,9 +38,10 @@ int managerIsFull(QueueManager* manager);
 /*  @brief If the manager is at capacity, it will wait for an m_condNotFull signal
     before it can resume enqueuing requests.
     @param data Pointer to the request to enqueue.
-    @returns Pointer to the enqueued node on success. NULL on failure.
+    @param schedalg The overloading policy.
+    @returns Pointer to the manager on success, NULL on failure.
 */
-QueueNode* enqueueRequest(QueueManager* manager, void* data);
+QueueManager* enqueueRequest(QueueManager* manager, void* data, char* schedalg);
 
 /*  @brief Used by threads that handle regular requests only.
     Reminder: Send an m_condNotFull signal after a worker thread finishes handling the request.
