@@ -1,10 +1,10 @@
 #include "QueueNode.h"
 
 
-// TODO: Add additional handling of malloc failure?
 QueueNode* createNode() {
     QueueNode* newNode = (QueueNode*)malloc(sizeof(QueueNode));
     if (!newNode) {
+        fprintf(stderr, "malloc failed in createNode().\n");
         return NULL;
     }
 
@@ -17,7 +17,7 @@ QueueNode* createNode() {
 
 
 void destroyNode(QueueNode* node) {
-    if (node == NULL) {
+    if (!node) {
         return;
     }
     

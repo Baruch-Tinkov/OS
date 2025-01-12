@@ -30,21 +30,16 @@ void* doWork(void* threadStats) {
             requestHandle(request->connfd, request->arrival, request->dispatch, workerThreadsStats[id]);
             Close(request->connfd);
             free(request);
-            handleSignalsForVip(queManager);
+            handleSignalsForThread(queManager, 1);
         }
     } else {        // regular thread
         while (1) {
-            QueueNode* requestNode = regularDequeueRequest(queManager);
-            if (!requestNode) {
-                fprintf(stderr, "regularDequeueRequest failed.\n");
-                exit(1);
-            }
-            Request* request = (Request*)requestNode->m_data;
+            Request* request = (Request*)regularDequeueRequest(queManager);
             gettimeofday(&request->dispatch, NULL);
             requestHandle(request->connfd, request->arrival, request->dispatch, workerThreadsStats[id]);
             Close(request->connfd);
             free(request);
-            handleSignalsForRegular(queManager, requestNode);
+            handleSignalsForThread(queManager, 0);
         }
     }
     return NULL;

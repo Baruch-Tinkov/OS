@@ -17,12 +17,8 @@ QueueManager* createManager(int capacity, char* schedalg) {
         free(manager);
         return NULL;
     }
-    manager->m_active = createQueue();
-    if (!manager->m_active) {
-        destroyQueue(manager->m_vip);
-        destroyQueue(manager->m_regular);
-        free(manager);
-    }
+
+    manager->m_activeCount = 0;
     manager->m_capacity = capacity;
     manager->m_schedalg = schedalg;
     manager->m_isVipThreadActive = 0;
@@ -40,9 +36,14 @@ void destroyManager(QueueManager* manager) {
     if (!manager) {
         return;
     }
+
     destroyQueue(manager->m_regular);
     destroyQueue(manager->m_vip);
-    destroyQueue(manager->m_active);
+    pthread_mutex_destroy(&manager->m_lock);
+    pthread_cond_destroy(&manager->m_condCanHandleRegular);
+    pthread_cond_destroy(&manager->m_condCanHandleVip);
+    pthread_cond_destroy(&manager->m_condNotFull);
+    pthread_cond_destroy(&manager->m_condEmpty);
 }
 
 
@@ -52,7 +53,7 @@ int managerIsFull(QueueManager* manager) {
     }
 
     return (getQueSize(manager->m_regular) + 
-            getQueSize(manager->m_active) +
+            manager->m_activeCount +
             getQueSize(manager->m_vip) +
             manager->m_isVipThreadActive) == manager->m_capacity;
 }
@@ -64,7 +65,7 @@ int managerIsEmpty(QueueManager* manager) {
     }
 
     return (getQueSize(manager->m_regular) + 
-            getQueSize(manager->m_active) +
+            manager->m_activeCount +
             getQueSize(manager->m_vip) +
             manager->m_isVipThreadActive) == 0;
 }
@@ -76,7 +77,7 @@ QueueManager* enqueueRequest(QueueManager* manager, void* data) {
     }
 
     Request* request = (Request*)data;
-    TSQueue* targetQueue = (request->isVip) ? manager->m_vip : manager->m_regular;
+    Queue* targetQueue = (request->isVip) ? manager->m_vip : manager->m_regular;
 
     pthread_mutex_lock(&manager->m_lock);
 
@@ -107,6 +108,9 @@ QueueManager* enqueueRequest(QueueManager* manager, void* data) {
             } else {                        // Or (2) current request is regular, drop the request
                 Close(request->connfd);
                 free(request);
+                manager->attemptingToEnqueue = 0;
+                pthread_mutex_unlock(&manager->m_lock);
+                return manager;
             }
         } else {                            // Otherwise, if the regular queue is empty - block
             while (managerIsFull(manager)) {
@@ -131,7 +135,7 @@ QueueManager* enqueueRequest(QueueManager* manager, void* data) {
             int numToDrop = (int)((getQueSize(manager->m_regular) + 1) / 2);
             for (int i = 0 ; i < numToDrop ; i++) {
                 int indexToRemove = rand() % getQueSize(manager->m_regular);
-                Request* request =  (Request*)dequeueByIndex(manager->m_regular, indexToRemove);
+                Request* request = (Request*)dequeueAtIndex(manager->m_regular, indexToRemove);
                 Close(request->connfd);
                 free(request);
             }
@@ -157,7 +161,7 @@ QueueManager* enqueueRequest(QueueManager* manager, void* data) {
 }
 
 
-QueueNode* regularDequeueRequest(QueueManager* manager) {
+void* regularDequeueRequest(QueueManager* manager) {
     if (!manager) {
         return NULL;
     }
@@ -168,15 +172,11 @@ QueueNode* regularDequeueRequest(QueueManager* manager) {
     }
 
     void* data = dequeue(manager->m_regular);
-    QueueNode* enqueuedNode = enqueue(manager->m_active, data);
-    if (!enqueuedNode) {
-        pthread_mutex_unlock(&manager->m_lock);
-        return NULL;
-    }
+    manager->m_activeCount++;
     pthread_mutex_unlock(&manager->m_lock);
 
     // Useful pointer if we want to efficiently remove this node from the queue in the future using removeNode().
-    return enqueuedNode;
+    return data;
 }
 
 
@@ -197,53 +197,28 @@ void* vipDequeueRequest(QueueManager* manager) {
 }
 
 
-void handleSignalsForVip(QueueManager* manager) {
+void handleSignalsForThread(QueueManager* manager, int isVipThread) {
     if (!manager) {
         return;
     }
 
     pthread_mutex_lock(&manager->m_lock);
-    manager->m_isVipThreadActive = 0;
-    if (manager->attemptingToEnqueue) {                                         //  If the manager is attempting to enqueue
-        if (!strcasecmp(manager->m_schedalg, "bf")) {                           //  (1) using the Block Flush policy 
-            if (managerIsEmpty(manager)) {                                      //      (1.1)   and the manager is empty (no requests remaining to handle),
-                pthread_cond_signal(&manager->m_condEmpty);                     //          allow the manager to resume.
-            } 
-            else if (isQueEmpty(manager->m_vip) && !isQueEmpty(manager->m_regular)) { //      (1.2)  and there are only regular requests enqueued,
-                pthread_cond_signal(&manager->m_condCanHandleRegular);          //          wake up a regular worker thread.
-            }
-        } else {                                                                //  (2) NOT using the Block Flush policy 
-            pthread_cond_signal(&manager->m_condNotFull);                       //      (2.1)   allow the manager to enqueue and handle sending the signals.
-        }
-    }                                                                           // If the manager is NOT attempting to enqueue
-    else if (isQueEmpty(manager->m_vip) && !isQueEmpty(manager->m_regular)) {         // and there are no VIP requests enqueued,
-        pthread_cond_signal(&manager->m_condCanHandleRegular);                  // wake up a regular worker thread.
+    
+    if (isVipThread) {
+        manager->m_isVipThreadActive = 0;
+    } else {
+        manager->m_activeCount--;
     }
-    pthread_mutex_unlock(&manager->m_lock);
-}
-
-
-void handleSignalsForRegular(QueueManager* manager, QueueNode* node) {
-    if (!manager || !node) {
-        return;
+    
+    if (manager->attemptingToEnqueue && managerIsEmpty(manager)) {
+        pthread_cond_signal(&manager->m_condEmpty);
     }
-
-    pthread_mutex_lock(&manager->m_lock);
-    removeNode(manager->m_active, node);
-    if (manager->attemptingToEnqueue) {                                         // If the manager is attempting to enqueue   
-        if (!strcasecmp(manager->m_schedalg, "bf")) {                           //  (1) using the Block Flush policy 
-            if (managerIsEmpty(manager)) {                                      //      (1.1)  and the manager is empty (no requests remaining to handle),
-                pthread_cond_signal(&manager->m_condEmpty);                     //          allow the manager to resume.
-            }                                                                   //      (1.2)  and the manager is NOT empty, but there are ONLY regular requests enqueued,
-            else if (isQueEmpty(manager->m_vip) && !manager->m_isVipThreadActive && !isQueEmpty(manager->m_regular)) {
-                pthread_cond_signal(&manager->m_condCanHandleRegular);          //          wake up a regular worker thread.
-            }
-        } else {                                                                //  (2) NOT using the Block Flush policy 
-            pthread_cond_signal(&manager->m_condNotFull);                       //      (2.1)   allow the manager to enqueue and handle sending the signals.
-        }
-    }                                                                           // If the manager is NOT attempting to enqueue
-    else if (isQueEmpty(manager->m_vip) && !manager->m_isVipThreadActive && !isQueEmpty(manager->m_regular)) {         // and there are no VIP requests enqueued,
-        pthread_cond_signal(&manager->m_condCanHandleRegular);                  // wake up a regular worker thread.
+    else if (manager->attemptingToEnqueue) {
+        pthread_cond_signal(&manager->m_condNotFull);
     } 
+    else if (isQueEmpty(manager->m_vip) && (!manager->m_isVipThreadActive) && (!isQueEmpty(manager->m_regular))) {
+        pthread_cond_signal(&manager->m_condCanHandleRegular);
+    }
+    
     pthread_mutex_unlock(&manager->m_lock);
 }

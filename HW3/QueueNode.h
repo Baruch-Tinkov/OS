@@ -2,6 +2,7 @@
 #define QUEUENODE_H
 
 #include <stdlib.h>
+#include <stdio.h>
 
 /* Node used in Queue. 
 */

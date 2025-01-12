@@ -46,7 +46,7 @@ void* reverseDequeue(Queue* queue);
     @param index The index of the node to dequeue.
     @returns Pointer to data of the dequeued node on success, NULL if arguments are illegal.
 */
-void* dequeueByIndex(Queue* queue, int index);
+void* dequeueAtIndex(Queue* queue, int index);
 
 /*  @brief Used to efficiently remove a fulfilled request from the active queue.
     @param queue Pointer to the Queue to remove the node from.
