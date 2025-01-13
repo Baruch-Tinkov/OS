@@ -309,26 +309,34 @@ Request* dequeuIfSkip(QueueManager* manager, char* uri, int* isSkip) {
         return NULL;
     }
 
-    pthread_mutex_lock(&manager->m_lock);
-
 	*isSkip = checkSkipAndTrim(uri);
-    if (isQueEmpty(manager->m_regular) || !(*isSkip)) {
-        pthread_mutex_unlock(&manager->m_lock);
-		*isSkip = 0;
-		return NULL;
-    }
 
-    Request* request = (Request*)dequeueTail(manager->m_regular);
-    (manager->m_activeCount)++;	// Remember to decrement this counter after finishing handling the dequeued request using decrementActiveCount().
-	if (gettimeofday(&request->dispatch, NULL)) {
-        pthread_mutex_unlock(&manager->m_lock);
-		fprintf(stderr, "gettimeofday failed\n");
-		exit(1);
+	if (*isSkip) {
+		pthread_mutex_lock(&manager->m_lock);
+
+		if (isQueEmpty(manager->m_regular) || !(*isSkip)) {
+			pthread_mutex_unlock(&manager->m_lock);
+			*isSkip = 0;
+			return NULL;
+		}
+
+		Request* request = (Request*)dequeueTail(manager->m_regular);
+		(manager->m_activeCount)++;	// Remember to decrement this counter after finishing handling the dequeued request using decrementActiveCount().
+
+		pthread_mutex_unlock(&manager->m_lock);
+
+		struct timeval currentTime;
+		if (gettimeofday(&currentTime, NULL)) {
+			pthread_mutex_unlock(&manager->m_lock);
+			fprintf(stderr, "gettimeofday failed\n");
+			exit(1);
+		}
+		timersub(&currentTime, &request->arrival, &request->dispatch);
+
+		return request;
 	}
-
-    pthread_mutex_unlock(&manager->m_lock);
-
-    return request;
+	
+	return NULL;
 }
 
 

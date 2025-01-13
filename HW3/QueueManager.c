@@ -83,70 +83,96 @@ QueueManager* enqueueRequest(QueueManager* manager, void* data) {
 
     manager->attemptingToEnqueue = 1;
 
-    // Block policy
-    if (!strcasecmp(manager->m_schedalg, "block")) {
-        while (managerIsFull(manager)) {    // Block while the manager is full
-            pthread_cond_wait(&manager->m_condNotFull, &manager->m_lock);
-        }
-    }
-    // Drop-Head policy
-    else if (!strcasecmp(manager->m_schedalg, "dh") && managerIsFull(manager)) {
-        if (!isQueEmpty(manager->m_regular)) { // If regular queue is NOT empty, drop the head
-            Request* requestToRemove = (Request*)dequeueHead(manager->m_regular);
-            Close(requestToRemove->connfd);
-            free(requestToRemove);
-        } else {                            // Otherwise, if the regular queue is empty - block
-            while (managerIsFull(manager)) {
+    if (managerIsFull(manager)) {
+        // Block policy
+        if (!strcasecmp(manager->m_schedalg, "block")) {
+            while (managerIsFull(manager)) {    // Block while the manager is full
                 pthread_cond_wait(&manager->m_condNotFull, &manager->m_lock);
             }
         }
-    }
-    // Drop-Tail policy
-    else if (!strcasecmp(manager->m_schedalg, "dt") && managerIsFull(manager)) {
-        if (!isQueEmpty(manager->m_regular)) { // If regular queue is NOT empty:
-            if (request->isVip) {           // And (1) current request is VIP, drop the tail
-                Request* requestToRemove = (Request*)dequeueTail(manager->m_regular);
+        // Drop-Head policy
+        else if (!strcasecmp(manager->m_schedalg, "dh")) {
+            if (!isQueEmpty(manager->m_regular)) { // If regular queue is NOT empty, drop the head
+                Request* requestToRemove = (Request*)dequeueHead(manager->m_regular);
                 Close(requestToRemove->connfd);
                 free(requestToRemove);
-            } else {                        // Or (2) current request is regular, drop the request
+            } else {                            // Otherwise, if the regular queue is empty - block
+                while (managerIsFull(manager)) {
+                    pthread_cond_wait(&manager->m_condNotFull, &manager->m_lock);
+                }
+            }
+        }
+        // Drop-Tail policy
+        else if (!strcasecmp(manager->m_schedalg, "dt")) {
+
+            // I DON'T KNOW IF THIS IS THE CORRECT LOGIC FOR DROP-TAIL - WAIT FOR THE TA TO CONFIRM
+            if (request->isVip) {
+                if (!isQueEmpty(manager->m_regular)) {
+                    Request* requestToRemove = (Request*)dequeueTail(manager->m_regular);
+                    Close(requestToRemove->connfd);
+                    free(requestToRemove);
+                } else {
+                    while (managerIsFull(manager)) {
+                        pthread_cond_wait(&manager->m_condNotFull, &manager->m_lock);
+                    }
+                }
+            } else {
                 Close(request->connfd);
                 free(request);
                 manager->attemptingToEnqueue = 0;
                 pthread_mutex_unlock(&manager->m_lock);
                 return manager;
             }
-        } else {                            // Otherwise, if the regular queue is empty - block
-            while (managerIsFull(manager)) {
-                pthread_cond_wait(&manager->m_condNotFull, &manager->m_lock);
+            
+            // THIS IS THE PREVIOUS IMPLEMENTATION OF DROP-TAIL
+
+        /*
+            if (!isQueEmpty(manager->m_regular)) { // If regular queue is NOT empty:
+                if (request->isVip) {           // And (1) current request is VIP, drop the tail
+                    Request* requestToRemove = (Request*)dequeueTail(manager->m_regular);
+                    Close(requestToRemove->connfd);
+                    free(requestToRemove);
+                } else {                        // Or (2) current request is regular, drop the request
+                    Close(request->connfd);
+                    free(request);
+                    manager->attemptingToEnqueue = 0;
+                    pthread_mutex_unlock(&manager->m_lock);
+                    return manager;
+                }
+            } else {                            // Otherwise, if the regular queue is empty - block
+                while (managerIsFull(manager)) {
+                    pthread_cond_wait(&manager->m_condNotFull, &manager->m_lock);
+                }
             }
+        */
         }
-    }
-    // Block-Flush policy
-    else if (!strcasecmp(manager->m_schedalg, "bf") && managerIsFull(manager)) {
-        while (!managerIsEmpty(manager)) {  // Block until the manager is empty
-            pthread_cond_wait(&manager->m_condEmpty, &manager->m_lock); 
-        }   
-        if (!request->isVip) {              // Once the manager is empty, drop the current request ONLY if it's NOT a VIP request
-            Close(request->connfd);
-            free(request);
-            manager->attemptingToEnqueue = 0;
-            pthread_mutex_unlock(&manager->m_lock);
-            return manager;
-        }
-    }
-    // Random Drop policy
-    else if (!strcasecmp(manager->m_schedalg, "random") && managerIsFull(manager)) {
-        if (!isQueEmpty(manager->m_regular)) {
-            int numToDrop = (int)((getQueSize(manager->m_regular) + 1) / 2);
-            for (int i = 0 ; i < numToDrop ; i++) {
-                int indexToRemove = rand() % getQueSize(manager->m_regular);
-                Request* request = (Request*)dequeueAtIndex(manager->m_regular, indexToRemove);
+        // Block-Flush policy
+        else if (!strcasecmp(manager->m_schedalg, "bf")) {
+            while (!managerIsEmpty(manager)) {  // Block until the manager is empty
+                pthread_cond_wait(&manager->m_condEmpty, &manager->m_lock); 
+            }   
+            if (!request->isVip) {              // Once the manager is empty, drop the current request ONLY if it's NOT a VIP request
                 Close(request->connfd);
                 free(request);
+                manager->attemptingToEnqueue = 0;
+                pthread_mutex_unlock(&manager->m_lock);
+                return manager;
             }
-        } else {
-            while (managerIsFull(manager)) {
-                pthread_cond_wait(&manager->m_condNotFull, &manager->m_lock);
+        }
+        // Drop Random policy
+        else if (!strcasecmp(manager->m_schedalg, "random")) {
+            if (!isQueEmpty(manager->m_regular)) {
+                int numToDrop = (int)((getQueSize(manager->m_regular) + 1) / 2);
+                for (int i = 0 ; i < numToDrop ; i++) {
+                    int indexToRemove = (rand() % getQueSize(manager->m_regular));
+                    Request* request = (Request*)dequeueAtIndex(manager->m_regular, indexToRemove);
+                    Close(request->connfd);
+                    free(request);
+                }
+            } else {
+                while (managerIsFull(manager)) {
+                    pthread_cond_wait(&manager->m_condNotFull, &manager->m_lock);
+                }
             }
         }
     }

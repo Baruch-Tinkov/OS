@@ -20,17 +20,23 @@ threads_stats* workerThreadsStats;
 
 
 void* doWork(void* threadStats) {
+    if (!threadStats) {
+        fprintf(stderr, "Illegal argument in doWork.\n");
+        exit(1);
+    }
+
     threads_stats stats = (threads_stats)threadStats;
     int id = stats->id;
 
     if (id == 0) {   // vip thread
         while (1) {
             Request* request = (Request*)vipDequeueRequest(queManager);
-            if (gettimeofday(&request->dispatch, NULL)) {
-                pthread_mutex_unlock(&queManager->m_lock);
+            struct timeval currentTime;
+            if (gettimeofday(&currentTime, NULL)) {
                 fprintf(stderr, "gettimeofday failed\n");
                 exit(1);
             }
+            timersub(&currentTime, &request->arrival, &request->dispatch);
             requestHandle(request->connfd, request->arrival, request->dispatch, workerThreadsStats[id], queManager);
             Close(request->connfd);
             free(request);
@@ -39,11 +45,12 @@ void* doWork(void* threadStats) {
     } else {        // regular thread
         while (1) {
             Request* request = (Request*)regularDequeueRequest(queManager);
-            if (gettimeofday(&request->dispatch, NULL)) {
-                pthread_mutex_unlock(&queManager->m_lock);
+            struct timeval currentTime;
+            if (gettimeofday(&currentTime, NULL)) {
                 fprintf(stderr, "gettimeofday failed\n");
                 exit(1);
             }
+            timersub(&currentTime, &request->arrival, &request->dispatch);
             requestHandle(request->connfd, request->arrival, request->dispatch, workerThreadsStats[id], queManager);
             Close(request->connfd);
             free(request);
@@ -143,17 +150,19 @@ int main(int argc, char *argv[])
 
         Request* request = (Request*)malloc(sizeof(Request));
         if (!request) {
+            fprintf(stderr, "malloc failed\n");
             exit(1);
         }
+        request->arrival.tv_sec = 0;
+        request->arrival.tv_usec = 0;
         request->dispatch.tv_sec = 0;
         request->dispatch.tv_usec = 0;
         request->connfd = Accept(listenfd, (SA *)&clientaddr, (socklen_t *)&clientlen);
-        request->isVip = getRequestMetaData(request->connfd);
         if (gettimeofday(&request->arrival, NULL)) {
-            pthread_mutex_unlock(&queManager->m_lock);
             fprintf(stderr, "gettimeofday failed\n");
             exit(1);
         }
+        request->isVip = getRequestMetaData(request->connfd);
         if (!enqueueRequest(queManager, (void*)request)) {
             fprintf(stderr, "enqueueRequest failed.\n");
             exit(1);
