@@ -24,54 +24,66 @@ typedef struct QueueManager {
 
 } QueueManager;
 
-/*  @param capacity How many requests this manager is allowed to manage at any given time (buffered + active).
-    @returns Pointer to a new QueueManager on success, NULL on failure.
-*/
+/**
+ * @brief Creates a new QueueManager.
+ * @param capacity How many requests this manager is allowed to manage at any given time (buffered + active).
+ * @param schedalg The overloading policy of the manager (block, dh, dt, bf, random).
+ * @return Pointer to a new QueueManager on success, NULL on failure.
+ */
 QueueManager* createManager(int capacity, char* schedalg);
 
-/*  @brief Does NOT destroy any internal data stored in the queues.
-    @param manager Pointer to QueueManager to destroy.
-*/
+/**
+ * @brief Destroys the QueueManager.
+ * Does NOT destroy any internal data stored in the queues.
+ * @param manager Pointer to QueueManager to destroy.
+ */
 void destroyManager(QueueManager* manager);
 
-/*  @param manager Pointer to the QueueManager to query.
-    @returns 1 if manager is full, 0 otherwise.
-    Returns a negative integer on failure.
-*/
+/**
+ * @brief Checks if the manager is full.
+ * @param manager Pointer to the QueueManager to query.
+ * @return 1 if manager is full, 0 otherwise. Returns a negative integer on failure.
+ */
 int managerIsFull(QueueManager* manager);
 
-/*  @brief If the manager is at capacity, it will wait for an m_condNotFull signal
-    before it can resume enqueuing requests.
-    @param data Pointer to the request to enqueue.
-    @param schedalg The overloading policy.
-    @returns Pointer to the manager on success, NULL on failure.
-*/
+/**
+ * @brief Enqueues a request into the manager's queues.
+ * @param manager Pointer to the QueueManager.
+ * @param data Pointer to the request to enqueue.
+ * @param schedalg The overloading policy.
+ * @return Pointer to the manager on success, NULL on failure.
+ */
 QueueManager* enqueueRequest(QueueManager* manager, void* data);
 
-/*  @brief Used by threads that handle regular requests only.
-    Reminder: Send an m_condNotFull signal after a worker thread finishes handling the request.
-    @returns The data of the dequeued request on success, NULL if received illegal arguments.
-*/
+/**
+ * @brief Dequeues a regular request.
+ * Used by threads that handle regular requests only.
+ * @param manager Pointer to the QueueManager.
+ * @return The data of the dequeued request on success, NULL on illegal arguments.
+ */
 void* regularDequeueRequest(QueueManager* manager);
 
-/*  @brief Used by the thread that handles VIP requests only.
-    Reminder 1: Send an m_condNotFull signal after the worker thread finishes handling the request.
-    Reminder 2: Send an m_condCanHandleRegular signal if the m_vip queue is empty after the worker thread finishes handling the request.
-    @returns The data of the dequeued request on success, NULL if received illegal arguments.
-*/
+/**
+ * @brief Dequeues a VIP request.
+ * Used by the thread that handles VIP requests only.
+ * @param manager Pointer to the QueueManager.
+ * @return The data of the dequeued request on success, NULL on illegal arguments.
+ */
 void* vipDequeueRequest(QueueManager* manager);
 
-/*  @param manager Pointer to the QueueManager to query.
-    @returns 1 if manager is empty, 0 otherwise.
-    Returns a negative integer on failure.
-*/
+/**
+ * @brief Checks if the manager is empty.
+ * @param manager Pointer to the QueueManager to query.
+ * @return 1 if manager is empty, 0 otherwise. Returns a negative integer on illegal arguments.
+ */
 int managerIsEmpty(QueueManager* manager);
 
-/*  @brief Handles sending the correct signals for both VIP and regular threads.
-    Do not use in any function defined in the QueueManager.h header as it might cause a deadlock.
-    @param manager Pointer to the QueueManager to handle signals for.
-    @param isVipThread 1 if the thread is a VIP thread, 0 otherwise.
-*/
+/**
+ * @brief Handles sending the correct signals for both VIP and regular threads.
+ * Do not use in any function defined in the QueueManager.h header as it might cause a deadlock.
+ * @param manager Pointer to the QueueManager to handle signals for.
+ * @param isVipThread 1 if the thread is a VIP thread, 0 otherwise.
+ */
 void handleSignalsForThread(QueueManager* manager, int isVipThread);
 
 

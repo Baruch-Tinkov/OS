@@ -182,7 +182,7 @@ void* regularDequeueRequest(QueueManager* manager) {
         pthread_cond_wait(&manager->m_condCanHandleRegular, &manager->m_lock);
     }
     void* data = dequeueHead(manager->m_regular);
-    manager->m_activeCount++;
+    (manager->m_activeCount)++;
 
     pthread_mutex_unlock(&manager->m_lock);
 
@@ -219,7 +219,7 @@ void handleSignalsForThread(QueueManager* manager, int isVipThread) {
     if (isVipThread) {
         manager->m_isVipThreadActive = 0;
     } else {
-        manager->m_activeCount--;
+        (manager->m_activeCount)--;
     }
     
     if (manager->attemptingToEnqueue) {

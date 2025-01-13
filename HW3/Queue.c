@@ -122,25 +122,6 @@ void* dequeueAtIndex(Queue* queue, int index) {
     return dataToReturn;
 }
 
-/*
-void* removeNode(Queue* queue, QueueNode* node) {
-    if (!queue || !node) {
-        return NULL;
-    }
-    QueueNode* dummy = queue->m_dummy;
-    if (node == dummy) {
-        return NULL;
-    }
-
-    void* dataToReturn = disconnectNode(node);
-    destroyNode(node);
-    node = NULL;
-    queue->m_size--;
-
-    return dataToReturn;
-}
-*/
-
 
 int isQueEmpty(Queue* queue) {
     if (!queue) {

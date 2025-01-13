@@ -26,8 +26,12 @@ void* doWork(void* threadStats) {
     if (id == 0) {   // vip thread
         while (1) {
             Request* request = (Request*)vipDequeueRequest(queManager);
-            gettimeofday(&request->dispatch, NULL);
-            requestHandle(request->connfd, request->arrival, request->dispatch, workerThreadsStats[id]);
+            if (gettimeofday(&request->dispatch, NULL)) {
+                pthread_mutex_unlock(&queManager->m_lock);
+                fprintf(stderr, "gettimeofday failed\n");
+                exit(1);
+            }
+            requestHandle(request->connfd, request->arrival, request->dispatch, workerThreadsStats[id], queManager);
             Close(request->connfd);
             free(request);
             handleSignalsForThread(queManager, 1);
@@ -35,8 +39,12 @@ void* doWork(void* threadStats) {
     } else {        // regular thread
         while (1) {
             Request* request = (Request*)regularDequeueRequest(queManager);
-            gettimeofday(&request->dispatch, NULL);
-            requestHandle(request->connfd, request->arrival, request->dispatch, workerThreadsStats[id]);
+            if (gettimeofday(&request->dispatch, NULL)) {
+                pthread_mutex_unlock(&queManager->m_lock);
+                fprintf(stderr, "gettimeofday failed\n");
+                exit(1);
+            }
+            requestHandle(request->connfd, request->arrival, request->dispatch, workerThreadsStats[id], queManager);
             Close(request->connfd);
             free(request);
             handleSignalsForThread(queManager, 0);
@@ -45,9 +53,11 @@ void* doWork(void* threadStats) {
     return NULL;
 }
 
-/*  @param config the ServerConfig struct where schedalg is stored.
-    @returns true if schedalg is legal, false otherwise.
-*/
+
+/**
+ * @param config the ServerConfig struct where schedalg is stored.
+ * @returns true if schedalg is legal, false otherwise.
+ */  
 int isLegalSchedAlg(ServerConfig* config) {
     return (!strcasecmp(config->schedalg, "block")  ||
             !strcasecmp(config->schedalg, "dt")     ||
@@ -92,7 +102,7 @@ int main(int argc, char *argv[])
         exit(1);
     }
 
-    // Array of all worker threads. threads[0] is the VIP worker thread.
+    // Array of all worker threads. workerThreads[0] is the VIP worker thread.
     pthread_t* workerThreads = malloc(sizeof(pthread_t) * (config.numThreads + 1));
 
     // Create the array of worker threads stats.
@@ -139,8 +149,11 @@ int main(int argc, char *argv[])
         request->dispatch.tv_usec = 0;
         request->connfd = Accept(listenfd, (SA *)&clientaddr, (socklen_t *)&clientlen);
         request->isVip = getRequestMetaData(request->connfd);
-        gettimeofday(&request->arrival, NULL);
-
+        if (gettimeofday(&request->arrival, NULL)) {
+            pthread_mutex_unlock(&queManager->m_lock);
+            fprintf(stderr, "gettimeofday failed\n");
+            exit(1);
+        }
         if (!enqueueRequest(queManager, (void*)request)) {
             fprintf(stderr, "enqueueRequest failed.\n");
             exit(1);

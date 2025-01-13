@@ -205,8 +205,10 @@ int getRequestMetaData(int fd /*, int* est* for future use ignore this*/)
 
 
 // handle a request
-void requestHandle(int fd, struct timeval arrival, struct timeval dispatch, threads_stats t_stats)
+void requestHandle(int fd, struct timeval arrival, struct timeval dispatch, threads_stats t_stats, QueueManager* queManager)
 {
+	(t_stats->total_req)++;		// Increment the total requests counter for the thread.
+
 	int is_static;
 	struct stat sbuf;
 	char buf[MAXLINE], method[MAXLINE], uri[MAXLINE], version[MAXLINE];
@@ -223,26 +225,109 @@ void requestHandle(int fd, struct timeval arrival, struct timeval dispatch, thre
 	}
 
 	requestReadhdrs(&rio);
-
 	is_static = requestParseURI(uri, filename, cgiargs);
+
+	int isSkip = 0;		// Indicates if the request is a skip request.
+	Request* requestIfSkip = dequeuIfSkip(queManager, uri, &isSkip);	// Dequeues the latest regular request if the current request is a skip request.
+
+
 	if (stat(filename, &sbuf) < 0) {
 		requestError(fd, filename, "404", "Not found", "OS-HW3 Server could not find this file", arrival, dispatch, t_stats);
+		if (isSkip) {
+			requestHandle(requestIfSkip->connfd, requestIfSkip->arrival, requestIfSkip->dispatch, t_stats, queManager);
+			decrementActiveCount(queManager);
+		}
 		return;
 	}
 
 	if (is_static) {
 		if (!(S_ISREG(sbuf.st_mode)) || !(S_IRUSR & sbuf.st_mode)) {
 			requestError(fd, filename, "403", "Forbidden", "OS-HW3 Server could not read this file", arrival, dispatch, t_stats);
+			if (isSkip) {
+				requestHandle(requestIfSkip->connfd, requestIfSkip->arrival, requestIfSkip->dispatch, t_stats, queManager);
+				decrementActiveCount(queManager);
+			}
 			return;
 		}
 		(t_stats->stat_req)++;
 		requestServeStatic(fd, filename, sbuf.st_size, arrival, dispatch, t_stats);
+		if (isSkip) {
+			requestHandle(requestIfSkip->connfd, requestIfSkip->arrival, requestIfSkip->dispatch, t_stats, queManager);
+			decrementActiveCount(queManager);
+		}
 	} else {
 		if (!(S_ISREG(sbuf.st_mode)) || !(S_IXUSR & sbuf.st_mode)) {
 			requestError(fd, filename, "403", "Forbidden", "OS-HW3 Server could not run this CGI program", arrival, dispatch, t_stats);
+			if (isSkip) {
+				requestHandle(requestIfSkip->connfd, requestIfSkip->arrival, requestIfSkip->dispatch, t_stats, queManager);
+				decrementActiveCount(queManager);
+			}	
 			return;
 		}
 		(t_stats->dynm_req)++;
 		requestServeDynamic(fd, filename, cgiargs, arrival, dispatch, t_stats);
+		if (isSkip) {
+			requestHandle(requestIfSkip->connfd, requestIfSkip->arrival, requestIfSkip->dispatch, t_stats, queManager);
+			decrementActiveCount(queManager);
+		}
 	}
+}
+
+
+int checkSkipAndTrim(char* uri) {
+	if (!uri) {
+		return 0;
+	}
+
+    char* skip = ".skip";
+    size_t filenameLen = strlen(uri);
+    size_t skipLen = 5;
+	if (filenameLen < skipLen) {
+		return 0;
+	}
+    int isSkip = (strcmp(uri + filenameLen - skipLen, skip) == 0);
+    if (isSkip) { // trims the ".skip" suffix
+        uri[filenameLen - skipLen] = '\0';
+    }
+
+    return isSkip;
+}
+
+
+Request* dequeuIfSkip(QueueManager* manager, char* uri, int* isSkip) {
+    if (!manager || !uri || !isSkip) {
+        return NULL;
+    }
+
+    pthread_mutex_lock(&manager->m_lock);
+
+	*isSkip = checkSkipAndTrim(uri);
+    if (isQueEmpty(manager->m_regular) || !(*isSkip)) {
+        pthread_mutex_unlock(&manager->m_lock);
+		*isSkip = 0;
+		return NULL;
+    }
+
+    Request* request = (Request*)dequeueTail(manager->m_regular);
+    (manager->m_activeCount)++;	// Remember to decrement this counter after finishing handling the dequeued request using decrementActiveCount().
+	if (gettimeofday(&request->dispatch, NULL)) {
+        pthread_mutex_unlock(&manager->m_lock);
+		fprintf(stderr, "gettimeofday failed\n");
+		exit(1);
+	}
+
+    pthread_mutex_unlock(&manager->m_lock);
+
+    return request;
+}
+
+
+void decrementActiveCount(QueueManager* manager) {
+	if (!manager) {
+		return;
+	}
+
+	pthread_mutex_lock(&manager->m_lock);
+	(manager->m_activeCount)--;
+	pthread_mutex_unlock(&manager->m_lock);
 }
