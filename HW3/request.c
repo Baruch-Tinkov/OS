@@ -290,14 +290,14 @@ int checkSkipAndTrim(char* uri) {
 	}
 
     char* skip = ".skip";
-    size_t filenameLen = strlen(uri);
+    size_t uriLen = strlen(uri);
     size_t skipLen = 5;
-	if (filenameLen < skipLen) {
+	if (uriLen < skipLen) {
 		return 0;
 	}
-    int isSkip = (strcmp(uri + filenameLen - skipLen, skip) == 0);
+    int isSkip = (strcmp(uri + uriLen - skipLen, skip) == 0);
     if (isSkip) { // trims the ".skip" suffix
-        uri[filenameLen - skipLen] = '\0';
+        uri[uriLen - skipLen] = '\0';
     }
 
     return isSkip;
