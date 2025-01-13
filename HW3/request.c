@@ -236,6 +236,8 @@ void requestHandle(int fd, struct timeval arrival, struct timeval dispatch, thre
 		if (isSkip) {
 			requestHandle(requestIfSkip->connfd, requestIfSkip->arrival, requestIfSkip->dispatch, t_stats, queManager);
 			decrementActiveCount(queManager);
+			Close(requestIfSkip->connfd);
+			free(requestIfSkip);
 		}
 		return;
 	}
@@ -246,6 +248,8 @@ void requestHandle(int fd, struct timeval arrival, struct timeval dispatch, thre
 			if (isSkip) {
 				requestHandle(requestIfSkip->connfd, requestIfSkip->arrival, requestIfSkip->dispatch, t_stats, queManager);
 				decrementActiveCount(queManager);
+				Close(requestIfSkip->connfd);
+				free(requestIfSkip);
 			}
 			return;
 		}
@@ -254,6 +258,8 @@ void requestHandle(int fd, struct timeval arrival, struct timeval dispatch, thre
 		if (isSkip) {
 			requestHandle(requestIfSkip->connfd, requestIfSkip->arrival, requestIfSkip->dispatch, t_stats, queManager);
 			decrementActiveCount(queManager);
+			Close(requestIfSkip->connfd);
+			free(requestIfSkip);
 		}
 	} else {
 		if (!(S_ISREG(sbuf.st_mode)) || !(S_IXUSR & sbuf.st_mode)) {
@@ -261,6 +267,8 @@ void requestHandle(int fd, struct timeval arrival, struct timeval dispatch, thre
 			if (isSkip) {
 				requestHandle(requestIfSkip->connfd, requestIfSkip->arrival, requestIfSkip->dispatch, t_stats, queManager);
 				decrementActiveCount(queManager);
+				Close(requestIfSkip->connfd);
+				free(requestIfSkip);
 			}	
 			return;
 		}
@@ -269,6 +277,8 @@ void requestHandle(int fd, struct timeval arrival, struct timeval dispatch, thre
 		if (isSkip) {
 			requestHandle(requestIfSkip->connfd, requestIfSkip->arrival, requestIfSkip->dispatch, t_stats, queManager);
 			decrementActiveCount(queManager);
+			Close(requestIfSkip->connfd);
+			free(requestIfSkip);
 		}
 	}
 }
