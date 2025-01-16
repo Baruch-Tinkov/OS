@@ -314,7 +314,7 @@ Request* dequeuIfSkip(QueueManager* manager, char* uri, int* isSkip) {
 	if (*isSkip) {
 		pthread_mutex_lock(&manager->m_lock);
 
-		if (isQueEmpty(manager->m_regular) || !(*isSkip)) {
+		if (isQueEmpty(manager->m_regular)) {
 			pthread_mutex_unlock(&manager->m_lock);
 			*isSkip = 0;
 			return NULL;
